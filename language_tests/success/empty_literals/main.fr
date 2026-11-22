@@ -1,7 +1,7 @@
 import "franko/stdio"
 
-view<[byte]> GLOBAL_TEXT = ""
-view<[int32]> GLOBAL_NUMBERS = []
+const view<[byte]> GLOBAL_TEXT = ""
+const view<[int32]> GLOBAL_NUMBERS = []
 
 func text_is_null(view<[byte]> value) -> uint8 { return value == null }
 func numbers_are_null(view<[int32]> value) -> uint8 { return value == null }

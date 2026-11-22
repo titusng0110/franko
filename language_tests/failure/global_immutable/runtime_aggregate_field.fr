@@ -6,7 +6,7 @@ func value() -> int32 {
     return 1
 }
 
-Literal lit = Literal { x = value() }
+const Literal lit = Literal { x = value() }
 
 func main() -> int32 {
     return lit.x

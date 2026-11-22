@@ -59,17 +59,11 @@ final class MemoryAnalysisContext {
     final int[][] functionVariableIds;
     final int[][] functionPointerIndices;
     final int[][] functionVariableWordIds;
-    final int[][] functionAssignmentSiteIds;
-    final int[][] functionAssignmentSiteWordIds;
     final int maxActiveVariableCount;
     final int maxActivePointerCount;
     final int maxActiveVariableWordCount;
-    final int maxActiveAssignmentSiteCount;
-    final int maxActiveAssignmentSiteWordCount;
     final int maxActivePointerFunctionId;
     final int maxActiveVariableWordFunctionId;
-    final int maxActiveAssignmentSiteFunctionId;
-    final int maxActiveAssignmentSiteWordFunctionId;
 
     private MemoryAnalysisContext(
             SastNode root,
@@ -94,17 +88,11 @@ final class MemoryAnalysisContext {
             int[][] functionVariableIds,
             int[][] functionPointerIndices,
             int[][] functionVariableWordIds,
-            int[][] functionAssignmentSiteIds,
-            int[][] functionAssignmentSiteWordIds,
             int maxActiveVariableCount,
             int maxActivePointerCount,
             int maxActiveVariableWordCount,
-            int maxActiveAssignmentSiteCount,
-            int maxActiveAssignmentSiteWordCount,
             int maxActivePointerFunctionId,
-            int maxActiveVariableWordFunctionId,
-            int maxActiveAssignmentSiteFunctionId,
-            int maxActiveAssignmentSiteWordFunctionId
+            int maxActiveVariableWordFunctionId
     ) {
         this.root = root;
         this.callGraph = callGraph;
@@ -131,18 +119,11 @@ final class MemoryAnalysisContext {
         this.functionVariableIds = functionVariableIds;
         this.functionPointerIndices = functionPointerIndices;
         this.functionVariableWordIds = functionVariableWordIds;
-        this.functionAssignmentSiteIds = functionAssignmentSiteIds;
-        this.functionAssignmentSiteWordIds = functionAssignmentSiteWordIds;
         this.maxActiveVariableCount = maxActiveVariableCount;
         this.maxActivePointerCount = maxActivePointerCount;
         this.maxActiveVariableWordCount = maxActiveVariableWordCount;
-        this.maxActiveAssignmentSiteCount = maxActiveAssignmentSiteCount;
-        this.maxActiveAssignmentSiteWordCount = maxActiveAssignmentSiteWordCount;
         this.maxActivePointerFunctionId = maxActivePointerFunctionId;
         this.maxActiveVariableWordFunctionId = maxActiveVariableWordFunctionId;
-        this.maxActiveAssignmentSiteFunctionId = maxActiveAssignmentSiteFunctionId;
-        this.maxActiveAssignmentSiteWordFunctionId =
-                maxActiveAssignmentSiteWordFunctionId;
     }
 
     static MemoryAnalysisContext build(SastNode root) {
@@ -248,23 +229,16 @@ final class MemoryAnalysisContext {
         }
 
         int variableWords = Math.max(1, (variableCount + 63) >>> 6);
-        int siteWords = Math.max(1, (siteCount[0] + 63) >>> 6);
 
         int[][] functionVariableIds = new int[functionCount][];
         int[][] functionPointerIndices = new int[functionCount][];
         int[][] functionVariableWordIds = new int[functionCount][];
-        int[][] functionAssignmentSiteIds = new int[functionCount][];
-        int[][] functionAssignmentSiteWordIds = new int[functionCount][];
 
         int maxActiveVariableCount = 0;
         int maxActivePointerCount = 0;
         int maxActiveVariableWordCount = 0;
-        int maxActiveAssignmentSiteCount = 0;
-        int maxActiveAssignmentSiteWordCount = 0;
         int maxActivePointerFunctionId = -1;
         int maxActiveVariableWordFunctionId = -1;
-        int maxActiveAssignmentSiteFunctionId = -1;
-        int maxActiveAssignmentSiteWordFunctionId = -1;
 
         for (int i = 0; i < functionCount; i++) {
             boolean[] activeVariables = new boolean[variableCount];
@@ -321,37 +295,9 @@ final class MemoryAnalysisContext {
                 }
             }
 
-            List<Integer> assignmentSiteList = new ArrayList<>();
-            SastNode declaration = callGraph.decls[i];
-
-            if (declaration != null) {
-                collectAssignmentSites(
-                        declaration.body,
-                        siteIds,
-                        assignmentSiteList
-                );
-            }
-
-            boolean[] assignmentSiteWordActive = new boolean[siteWords];
-
-            for (int site : assignmentSiteList) {
-                assignmentSiteWordActive[site >>> 6] = true;
-            }
-
-            List<Integer> assignmentSiteWordList = new ArrayList<>();
-
-            for (int word = 0; word < siteWords; word++) {
-                if (assignmentSiteWordActive[word]) {
-                    assignmentSiteWordList.add(word);
-                }
-            }
-
             functionVariableIds[i] = toIntArray(activeVariableList);
             functionPointerIndices[i] = toIntArray(activePointerList);
             functionVariableWordIds[i] = toIntArray(activeVariableWordList);
-            functionAssignmentSiteIds[i] = toIntArray(assignmentSiteList);
-            functionAssignmentSiteWordIds[i] =
-                    toIntArray(assignmentSiteWordList);
 
             maxActiveVariableCount = Math.max(
                     maxActiveVariableCount,
@@ -367,20 +313,6 @@ final class MemoryAnalysisContext {
                 maxActiveVariableWordCount =
                         functionVariableWordIds[i].length;
                 maxActiveVariableWordFunctionId = i;
-            }
-
-            if (functionAssignmentSiteIds[i].length
-                    > maxActiveAssignmentSiteCount) {
-                maxActiveAssignmentSiteCount =
-                        functionAssignmentSiteIds[i].length;
-                maxActiveAssignmentSiteFunctionId = i;
-            }
-
-            if (functionAssignmentSiteWordIds[i].length
-                    > maxActiveAssignmentSiteWordCount) {
-                maxActiveAssignmentSiteWordCount =
-                        functionAssignmentSiteWordIds[i].length;
-                maxActiveAssignmentSiteWordFunctionId = i;
             }
         }
 
@@ -424,17 +356,11 @@ final class MemoryAnalysisContext {
                 functionVariableIds,
                 functionPointerIndices,
                 functionVariableWordIds,
-                functionAssignmentSiteIds,
-                functionAssignmentSiteWordIds,
                 maxActiveVariableCount,
                 maxActivePointerCount,
                 maxActiveVariableWordCount,
-                maxActiveAssignmentSiteCount,
-                maxActiveAssignmentSiteWordCount,
                 maxActivePointerFunctionId,
-                maxActiveVariableWordFunctionId,
-                maxActiveAssignmentSiteFunctionId,
-                maxActiveAssignmentSiteWordFunctionId
+                maxActiveVariableWordFunctionId
         );
     }
 
@@ -1067,114 +993,6 @@ final class MemoryAnalysisContext {
         }
 
         return result;
-    }
-
-    private static void collectAssignmentSites(
-            SastNode node,
-            IdentityHashMap<SastNode, Integer> siteIds,
-            List<Integer> out
-    ) {
-        if (node == null) {
-            return;
-        }
-
-        if (node.kind == SastKind.ASSIGN) {
-            Integer site = siteIds.get(node);
-
-            if (site != null) {
-                out.add(site);
-            }
-        }
-
-        switch (node.kind) {
-            case PROGRAM -> {
-                for (SastNode item : node.topLevelItems) {
-                    collectAssignmentSites(item, siteIds, out);
-                }
-            }
-            case NAMESPACE -> {
-                for (SastNode item : node.items) {
-                    collectAssignmentSites(item, siteIds, out);
-                }
-            }
-            case STRUCT_DECL -> {
-                for (SastNode method : node.methods) {
-                    collectAssignmentSites(method, siteIds, out);
-                }
-            }
-            case FUNCTION_DECL -> collectAssignmentSites(node.body, siteIds, out);
-            case BLOCK -> {
-                for (SastNode statement : node.statements) {
-                    collectAssignmentSites(statement, siteIds, out);
-                }
-            }
-            case VAR_DECL -> collectAssignmentSites(
-                    node.staticInitializer,
-                    siteIds,
-                    out
-            );
-            case VAR_DECL_INIT -> {
-                for (SastNode initializer : node.initializers) {
-                    collectAssignmentSites(initializer, siteIds, out);
-                }
-            }
-            case ASSIGN -> {
-                collectAssignmentSites(node.target, siteIds, out);
-                collectAssignmentSites(node.value, siteIds, out);
-            }
-            case IF -> {
-                collectAssignmentSites(node.condition, siteIds, out);
-                collectAssignmentSites(node.thenBranch, siteIds, out);
-                collectAssignmentSites(node.elseBranch, siteIds, out);
-            }
-            case WHILE -> {
-                collectAssignmentSites(node.condition, siteIds, out);
-                collectAssignmentSites(node.body, siteIds, out);
-
-                for (SastNode update : node.update) {
-                    collectAssignmentSites(update, siteIds, out);
-                }
-            }
-            case RETURN -> collectAssignmentSites(node.value, siteIds, out);
-            case EXPR_STMT -> collectAssignmentSites(node.expr, siteIds, out);
-            case UNARY_OP -> collectAssignmentSites(node.expr, siteIds, out);
-            case BIN_OP -> {
-                collectAssignmentSites(node.left, siteIds, out);
-                collectAssignmentSites(node.right, siteIds, out);
-            }
-            case ARRAY_ACCESS -> {
-                collectAssignmentSites(node.target, siteIds, out);
-                collectAssignmentSites(node.index, siteIds, out);
-            }
-            case MEMBER_ACCESS -> collectAssignmentSites(node.target, siteIds, out);
-            case FUNCTION_CALL -> {
-                for (SastNode arg : node.args) {
-                    collectAssignmentSites(arg, siteIds, out);
-                }
-            }
-            case ARRAY_INTRINSIC_CALL -> {
-                collectAssignmentSites(node.receiver, siteIds, out);
-
-                for (SastNode arg : node.args) {
-                    collectAssignmentSites(arg, siteIds, out);
-                }
-            }
-            case GET_PTR -> collectAssignmentSites(node.target, siteIds, out);
-            case DEREF -> collectAssignmentSites(node.expr, siteIds, out);
-            case CAST -> collectAssignmentSites(node.expr, siteIds, out);
-            case AGGREGATE_LITERAL -> {
-                for (SastNode field : node.fields) {
-                    collectAssignmentSites(field, siteIds, out);
-                }
-            }
-            case AGGREGATE_FIELD_INIT -> collectAssignmentSites(
-                    node.value,
-                    siteIds,
-                    out
-            );
-            default -> {
-            }
-        }
     }
 
     private static int estimateSnapshotDemand(

@@ -1,8 +1,8 @@
 // Failure fixture: global_scope/gs_const_init_pointer
 // Only primitive globals accept a constant integer initializer;
-// pointer globals take null, ptr/mview/view over a global, or a
+// read-only view globals take null, view over a global, or a
 // string literal instead.
-ptr<int32> global_value = 5;
+const view<int32> global_value = 5;
 
 func main() -> int32 {
     return 0;

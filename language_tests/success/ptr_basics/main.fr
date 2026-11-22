@@ -1,11 +1,12 @@
 import "franko/stdio"
 
 // ============================================================
-// LANGUAGE TEST: Pointers — nested pointer slots and arrays behind ptr
+// LANGUAGE TEST: Pointers — read-only nested pointer slots and
+// arrays behind ptr
 // ============================================================
 // Covers:
-//   - ptr<mview<int32>>: ptr of a mutable view slot, double
-//     dereference to write and read through both levels
+//   - view<mview<int32>>: a read-only view of a mutable view slot,
+//     double dereference to read through both levels
 //   - ptr<[int32]>: $(p).init(n) and
 //     element writes through the dereference
 //   - ptr<[int32, 3]>: initializer-list assignment through
@@ -13,22 +14,21 @@ import "franko/stdio"
 // ============================================================
 
 func main() -> int32 {
-    // --- Nested pointers: pointer of a mutable view slot ---
+    // --- Nested pointers: read-only view of a mutable view slot ---
     int32 x = 0
     mview<int32> p
     p = mview(x)
 
-    ptr<mview<int32>> pp
-    pp = ptr(p)
+    view<mview<int32>> vp
+    vp = view(p)
 
-    // Double dereference writes x through both levels.
-    $($(pp)) = 7
-    stdout($($(pp)))
+    // Writes through p are visible through vp (same slot).
+    $(p) = 7
+    stdout($($(vp)))
     stdout(x)
 
-    // Writes through p are visible through pp (same pointee).
     $(p) = 8
-    stdout($($(pp)))
+    stdout($($(vp)))
 
     // --- Pointer of a dynamic array ---
     [int32] dyn

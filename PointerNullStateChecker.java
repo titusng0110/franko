@@ -1,6 +1,4 @@
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 
 public final class PointerNullStateChecker {
@@ -14,44 +12,29 @@ public final class PointerNullStateChecker {
     private static final class NullSummary {
         final byte[] paramReq;
         final byte[] pointeeReq;
-        final int[] slotTargetParams;
-        final byte[] slotCertainty;
-        final long[] slotSource;
-        final int slotCount;
         final int edgeCount;
         final int[] edgeCallSiteIds;
         final long[] edgeValueSets;
         final long[] edgePointeeSets;
-        final int[] edgeCellTargets;
         final int maxParams;
         final int templateWords;
 
         NullSummary(
                 byte[] paramReq,
                 byte[] pointeeReq,
-                int[] slotTargetParams,
-                byte[] slotCertainty,
-                long[] slotSource,
-                int slotCount,
                 int edgeCount,
                 int[] edgeCallSiteIds,
                 long[] edgeValueSets,
                 long[] edgePointeeSets,
-                int[] edgeCellTargets,
                 int maxParams,
                 int templateWords
         ) {
             this.paramReq = paramReq;
             this.pointeeReq = pointeeReq;
-            this.slotTargetParams = slotTargetParams;
-            this.slotCertainty = slotCertainty;
-            this.slotSource = slotSource;
-            this.slotCount = slotCount;
             this.edgeCount = edgeCount;
             this.edgeCallSiteIds = edgeCallSiteIds;
             this.edgeValueSets = edgeValueSets;
             this.edgePointeeSets = edgePointeeSets;
-            this.edgeCellTargets = edgeCellTargets;
             this.maxParams = maxParams;
             this.templateWords = templateWords;
         }
@@ -63,7 +46,6 @@ public final class PointerNullStateChecker {
         final int templateWords;
         final long[] edgeValueSets;
         final long[] edgePointeeSets;
-        final int[] edgeCellTargets;
 
         NullSummaryBuilder(int edgeCount, int maxParams, int templateWords) {
             this.edgeCount = edgeCount;
@@ -71,8 +53,6 @@ public final class PointerNullStateChecker {
             this.templateWords = templateWords;
             this.edgeValueSets = new long[edgeCount * maxParams * templateWords];
             this.edgePointeeSets = new long[edgeCount * maxParams * templateWords];
-            this.edgeCellTargets = new int[edgeCount * maxParams];
-            Arrays.fill(this.edgeCellTargets, -1);
         }
 
         int valueOffset(int edgeIndex, int param) {
@@ -272,20 +252,12 @@ public final class PointerNullStateChecker {
                     state.symPointee[state.symPointeeOffset(pointerIndex)
                             + (MemoryTemplate.UNKNOWN >>> 6)]
                             |= 1L << (MemoryTemplate.UNKNOWN & 63);
-                    state.templates.clearAll(
-                            state.symCell,
-                            state.symCellOffset(pointerIndex)
-                    );
                 } else if (isMainArgs(decl, parameter)) {
                     state.symValue[offset + (MemoryTemplate.NONNULL >>> 6)]
                             |= 1L << (MemoryTemplate.NONNULL & 63);
                     state.symPointee[state.symPointeeOffset(pointerIndex)
                             + (MemoryTemplate.UNKNOWN >>> 6)]
                             |= 1L << (MemoryTemplate.UNKNOWN & 63);
-                    state.templates.clearAll(
-                            state.symCell,
-                            state.symCellOffset(pointerIndex)
-                    );
                 } else {
                     state.templates.set(
                             state.symValue,
@@ -296,11 +268,6 @@ public final class PointerNullStateChecker {
                             state.symPointee,
                             state.symPointeeOffset(pointerIndex),
                             context.templates.pointeeAny(i)
-                    );
-                    state.templates.set(
-                            state.symCell,
-                            state.symCellOffset(pointerIndex),
-                            context.templates.paramCell(i)
                     );
                 }
             }
@@ -395,10 +362,6 @@ public final class PointerNullStateChecker {
                             state.symPointeeOffset(pointerIndex),
                             MemoryTemplate.UNKNOWN
                     );
-                    state.templates.clearAll(
-                            state.symCell,
-                            state.symCellOffset(pointerIndex)
-                    );
                 } else {
                     byte initial = globalInitialStates != null
                             && variableId >= 0
@@ -462,60 +425,6 @@ public final class PointerNullStateChecker {
                 }
             }
 
-            List<Integer> slotParams = new ArrayList<>();
-            List<Byte> slotCertainties = new ArrayList<>();
-            List<Integer> slotSites = new ArrayList<>();
-
-            for (int index = 0;
-                    index < state.activeAssignmentSiteCount();
-                    index++) {
-                int site = state.activeAssignmentSiteId(index);
-
-                if (state.slotTargetParam[site] < 0) {
-                    continue;
-                }
-
-                boolean must = exitCount > 0;
-                boolean may = false;
-
-                for (int exit = 0; exit < exitCount; exit++) {
-                    int slot = driver.exitSlot(exit);
-                    must &= state.slotMustAt(slot, site);
-                    may |= state.slotMayAt(slot, site);
-                }
-
-                if (!must && !may) {
-                    continue;
-                }
-
-                slotParams.add(state.slotTargetParam[site]);
-                slotCertainties.add(must ? REQUIRE_MUST : REQUIRE_MAY);
-                slotSites.add(site);
-            }
-
-            int[] slotTargets = new int[slotParams.size()];
-            int[] slotSiteIds = new int[slotParams.size()];
-            byte[] slotCertainty = new byte[slotParams.size()];
-            long[] slotSource = new long[
-                    slotParams.size() * context.templates.words];
-
-            for (int i = 0; i < slotParams.size(); i++) {
-                slotTargets[i] = slotParams.get(i);
-                slotCertainty[i] = slotCertainties.get(i);
-                slotSiteIds[i] = slotSites.get(i);
-            }
-
-            for (int i = 0; i < slotSiteIds.length; i++) {
-                int offset = state.slotSourceOffset(slotSiteIds[i]);
-                System.arraycopy(
-                        state.slotSource,
-                        offset,
-                        slotSource,
-                        i * context.templates.words,
-                        context.templates.words
-                );
-            }
-
             int edgeCount = builder == null ? 0 : builder.edgeCount;
             int[] edgeCallSiteIds = new int[edgeCount];
 
@@ -532,10 +441,6 @@ public final class PointerNullStateChecker {
             return new NullSummary(
                     paramReq,
                     pointeeReq,
-                    slotTargets,
-                    slotCertainty,
-                    slotSource,
-                    slotTargets.length,
                     edgeCount,
                     edgeCallSiteIds,
                     builder == null
@@ -544,9 +449,6 @@ public final class PointerNullStateChecker {
                     builder == null
                             ? new long[0]
                             : builder.edgePointeeSets,
-                    builder == null
-                            ? new int[0]
-                            : builder.edgeCellTargets,
                     context.templates.paramCount,
                     context.templates.words
             );
@@ -580,10 +482,6 @@ public final class PointerNullStateChecker {
                         state.templates.clearAll(
                                 state.symPointee,
                                 state.symPointeeOffset(pointerIndex)
-                        );
-                        state.templates.clearAll(
-                                state.symCell,
-                                state.symCellOffset(pointerIndex)
                         );
                     } else {
                         state.setState(
@@ -619,16 +517,6 @@ public final class PointerNullStateChecker {
                     } else {
                         applyCheckAssignment(targetPointerIndex, node.value);
                     }
-
-                    return;
-                }
-
-                if (node.target.kind == SastKind.DEREF) {
-                    if (summaryMode) {
-                        applySummaryCellWrite(node, node.target);
-                    } else {
-                        applyCheckCellWrite(node.target, node.value);
-                    }
                 }
             } finally {
                 diagnostics.pop();
@@ -647,7 +535,6 @@ public final class PointerNullStateChecker {
         ) {
             long[] valueSet = symbolicValueOf(value);
             long[] pointeeSet = symbolicPointeeOf(value);
-            long[] cellSet = symbolicCellOf(value);
 
             System.arraycopy(
                     valueSet,
@@ -663,118 +550,12 @@ public final class PointerNullStateChecker {
                     state.symPointeeOffset(pointerIndex),
                     context.templates.words
             );
-            System.arraycopy(
-                    cellSet,
-                    0,
-                    state.symCell,
-                    state.symCellOffset(pointerIndex),
-                    context.templates.words
-            );
         }
 
         private void applyCheckAssignment(
                 int pointerIndex,
                 SastNode value
         ) {
-            state.setState(pointerIndex, concreteValueOf(value));
-            state.clearCellTargets(pointerIndex);
-            copyConcreteCellTargets(value, pointerIndex);
-        }
-
-        private void applySummaryCellWrite(
-                SastNode assignment,
-                SastNode deref
-        ) {
-            long[] valueSet = symbolicValueOf(assignment.value);
-            long[] cellSet = symbolicCellOf(deref.expr);
-            int site = context.siteId(assignment);
-
-            for (int word = 0; word < context.templates.words; word++) {
-                long bits = cellSet[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int template = (word << 6) + bit;
-                    int localVariable = context.templates.variableOfLocal(template);
-                    int param = context.templates.paramOfCell(template);
-
-                    if (localVariable >= 0) {
-                        int pointerIndex =
-                                state.pointerIndexByVariableId(localVariable);
-
-                        if (pointerIndex >= 0) {
-                            System.arraycopy(
-                                    valueSet,
-                                    0,
-                                    state.symValue,
-                                    state.symValueOffset(pointerIndex),
-                                    context.templates.words
-                            );
-                            state.templates.clearAll(
-                                    state.symPointee,
-                                    state.symPointeeOffset(pointerIndex)
-                            );
-                            state.templates.set(
-                                    state.symPointee,
-                                    state.symPointeeOffset(pointerIndex),
-                                    MemoryTemplate.UNKNOWN
-                            );
-                            state.templates.clearAll(
-                                    state.symCell,
-                                    state.symCellOffset(pointerIndex)
-                            );
-                        }
-                    } else if (param >= 0 && site >= 0) {
-                        state.slotMust[site >>> 6] |= 1L << (site & 63);
-                        state.slotMay[site >>> 6] |= 1L << (site & 63);
-
-                        if (state.slotTargetParam[site] < 0) {
-                            state.slotTargetParam[site] = param;
-                        } else if (state.slotTargetParam[site] != param) {
-                            state.slotTargetParam[site] = -2;
-                        }
-
-                        int sourceOffset = state.slotSourceOffset(site);
-                        for (int i = 0; i < context.templates.words; i++) {
-                            state.slotSource[sourceOffset + i] |= valueSet[i];
-                        }
-
-                        SastNode decl =
-                                context.functionDecl(currentFunctionId);
-
-                        if (decl != null && param < decl.parameterVariables.size()) {
-                            int pointerIndex = state.pointerIndex(
-                                    decl.parameterVariables.get(param)
-                            );
-
-                            if (pointerIndex >= 0) {
-                                System.arraycopy(
-                                        valueSet,
-                                        0,
-                                        state.symPointee,
-                                        state.symPointeeOffset(pointerIndex),
-                                        context.templates.words
-                                );
-                            }
-                        }
-                    }
-
-                    bits &= bits - 1;
-                }
-            }
-        }
-
-        private void applyCheckCellWrite(
-                SastNode deref,
-                SastNode value
-        ) {
-            int cellVariable = concreteCellTargetVariable(deref.expr);
-            int pointerIndex = state.pointerIndexByVariableId(cellVariable);
-
-            if (pointerIndex < 0) {
-                return;
-            }
-
             state.setState(pointerIndex, concreteValueOf(value));
             state.clearCellTargets(pointerIndex);
             copyConcreteCellTargets(value, pointerIndex);
@@ -1357,20 +1138,11 @@ public final class PointerNullStateChecker {
 
                 long[] valueSet = symbolicValueOf(argument);
                 long[] pointeeSet = symbolicPointeeOf(argument);
-                long[] cellSet = symbolicCellOf(argument);
                 int offset = builder.valueOffset(edgeIndex, param);
 
                 for (int i = 0; i < context.templates.words; i++) {
                     builder.edgeValueSets[offset + i] |= valueSet[i];
                     builder.edgePointeeSets[offset + i] |= pointeeSet[i];
-                }
-
-                int cell = context.templates.first(cellSet);
-                int cellCount = context.templates.count(cellSet);
-
-                if (cellCount == 1) {
-                    builder.edgeCellTargets[edgeIndex * builder.maxParams + param] =
-                            cell;
                 }
             }
         }
@@ -1389,8 +1161,6 @@ public final class PointerNullStateChecker {
                         concreteValueOf(argument);
                 rootBinding[offset + PointerNullAnalysisState.BINDING_POINTEE] =
                         concretePointeeState(argument);
-                rootBinding[offset + PointerNullAnalysisState.BINDING_CELL] =
-                        concreteCellTargetVariable(argument);
                 rootBinding[offset + PointerNullAnalysisState.BINDING_ROOT_ARG] = i;
             }
 
@@ -1405,7 +1175,6 @@ public final class PointerNullStateChecker {
             );
 
             if (result.containsTop()) {
-                havocRootCells(call);
                 return;
             }
 
@@ -1447,71 +1216,6 @@ public final class PointerNullStateChecker {
                                 requirement
                         );
                     }
-                }
-            }
-
-            byte[] slotUpdates = new byte[state.pointerCount];
-            byte[] slotUpdateCertainty = new byte[state.pointerCount];
-            Arrays.fill(slotUpdates, (byte) -1);
-
-            for (int node = 0; node < result.nodeCount(); node++) {
-                int functionId = result.functionId(node);
-                NullSummary summary = summaries[functionId];
-
-                if (summary == null) {
-                    continue;
-                }
-
-                for (int write = 0; write < summary.slotCount; write++) {
-                    int targetParam = summary.slotTargetParams[write];
-                    int offset = targetParam
-                            * PointerNullAnalysisState.BINDING_STRIDE;
-                    int cellVariable = result.bindingAt(
-                            node,
-                            offset + PointerNullAnalysisState.BINDING_CELL
-                    );
-                    int pointerIndex =
-                            state.pointerIndexByVariableId(cellVariable);
-
-                    if (pointerIndex < 0) {
-                        continue;
-                    }
-
-                    int sourceOffset = write * summary.templateWords;
-                    byte sourceState = evalValueSet(
-                            summary.slotSource,
-                            sourceOffset,
-                            result,
-                            node
-                    );
-
-                    byte certainty = summary.slotCertainty[write];
-
-                    if (slotUpdates[pointerIndex] < 0) {
-                        slotUpdates[pointerIndex] = sourceState;
-                        slotUpdateCertainty[pointerIndex] = certainty;
-                    } else if (slotUpdates[pointerIndex] != sourceState) {
-                        slotUpdates[pointerIndex] =
-                                PointerNullAnalysisState.MAYBE_NULL;
-                        slotUpdateCertainty[pointerIndex] = REQUIRE_MAY;
-                    } else if (certainty > slotUpdateCertainty[pointerIndex]) {
-                        slotUpdateCertainty[pointerIndex] = certainty;
-                    }
-                }
-            }
-
-            for (int i = 0; i < slotUpdates.length; i++) {
-                if (slotUpdates[i] < 0) {
-                    continue;
-                }
-
-                if (slotUpdateCertainty[i] == REQUIRE_MUST) {
-                    state.setState(i, slotUpdates[i]);
-                } else if (state.stateOf(i) != slotUpdates[i]) {
-                    state.setState(
-                            i,
-                            PointerNullAnalysisState.MAYBE_NULL
-                    );
                 }
             }
 
@@ -1559,17 +1263,11 @@ public final class PointerNullStateChecker {
                                     node
                             );
 
-                    int cellTemplate = summary.edgeCellTargets[
-                            edge * summary.maxParams + param];
-                    binding[offset + PointerNullAnalysisState.BINDING_CELL] =
-                            evalCellTarget(cellTemplate, node);
-
                     binding[offset + PointerNullAnalysisState.BINDING_ROOT_ARG] =
                             computeRootArg(
                                     summary,
                                     edge,
                                     param,
-                                    cellTemplate,
                                     node
                             );
                 }
@@ -1582,7 +1280,6 @@ public final class PointerNullStateChecker {
                 NullSummary summary,
                 int edge,
                 int param,
-                int cellTemplate,
                 int node
         ) {
             int valueOffset = (edge * summary.maxParams + param)
@@ -1610,12 +1307,6 @@ public final class PointerNullStateChecker {
                 }
             }
 
-            int cellParam = context.templates.paramOfCell(cellTemplate);
-
-            if (cellParam >= 0) {
-                return resultRootArg(node, cellParam);
-            }
-
             return -1;
         }
 
@@ -1629,36 +1320,6 @@ public final class PointerNullStateChecker {
                     param * PointerNullAnalysisState.BINDING_STRIDE
                             + PointerNullAnalysisState.BINDING_ROOT_ARG
             );
-        }
-
-        private int evalCellTarget(int template, int node) {
-            if (template < 0) {
-                return -1;
-            }
-
-            int localVariable = context.templates.variableOfLocal(template);
-
-            if (localVariable >= 0) {
-                return localVariable;
-            }
-
-            int globalCell = context.templates.globalIndexOfCell(template);
-
-            if (globalCell >= 0) {
-                return context.globalVariableIds[globalCell];
-            }
-
-            int param = context.templates.paramOfCell(template);
-
-            if (param >= 0) {
-                return bfs.bindingAt(
-                        node,
-                        param * PointerNullAnalysisState.BINDING_STRIDE
-                                + PointerNullAnalysisState.BINDING_CELL
-                );
-            }
-
-            return -1;
         }
 
         private byte evalValueSet(
@@ -1899,20 +1560,6 @@ public final class PointerNullStateChecker {
         private void mergeRequirement(byte[] requirements, int index, byte value) {
             if (value > requirements[index]) {
                 requirements[index] = value;
-            }
-        }
-
-        private void havocRootCells(SastNode call) {
-            for (SastNode argument : call.args) {
-                int cellVariable = concreteCellTargetVariable(argument);
-                int pointerIndex = state.pointerIndexByVariableId(cellVariable);
-
-                if (pointerIndex >= 0) {
-                    state.setState(
-                            pointerIndex,
-                            PointerNullAnalysisState.MAYBE_NULL
-                    );
-                }
             }
         }
 
@@ -2170,81 +1817,6 @@ public final class PointerNullStateChecker {
             }
 
             context.templates.set(set, MemoryTemplate.UNKNOWN);
-            return set;
-        }
-
-        private long[] symbolicCellOf(SastNode expression) {
-            long[] set = context.templates.newSet();
-
-            if (expression == null) {
-                return set;
-            }
-
-            if (expression.kind == SastKind.VAR_EXPR) {
-                int pointerIndex = state.pointerIndex(expression.symbol);
-
-                if (pointerIndex >= 0) {
-                    int offset = state.symCellOffset(pointerIndex);
-
-                    for (int i = 0; i < context.templates.words; i++) {
-                        set[i] = state.symCell[offset + i];
-                    }
-                }
-
-                return set;
-            }
-
-            if (expression.kind == SastKind.GET_PTR) {
-                if (expression.target.kind == SastKind.VAR_EXPR) {
-                    int variableId = context.variableId(expression.target.symbol);
-                    int globalIndex = context.globalIndex(expression.target.symbol);
-
-                    if (globalIndex >= 0) {
-                        context.templates.set(
-                                set,
-                                context.templates.globalCell(globalIndex)
-                        );
-                    } else if (variableId >= 0) {
-                        context.templates.set(
-                                set,
-                                context.templates.localValue(variableId)
-                        );
-                    }
-
-                    return set;
-                }
-
-                if (expression.target.kind == SastKind.DEREF) {
-                    long[] inner = symbolicCellOf(expression.target.expr);
-
-                    for (int i = 0; i < context.templates.words; i++) {
-                        set[i] = inner[i];
-                    }
-
-                    return set;
-                }
-
-                if (expression.target.kind == SastKind.CAST) {
-                    long[] inner = symbolicCellOf(expression.target.expr);
-
-                    for (int i = 0; i < context.templates.words; i++) {
-                        set[i] = inner[i];
-                    }
-
-                    return set;
-                }
-
-                return set;
-            }
-
-            if (expression.kind == SastKind.CAST) {
-                long[] inner = symbolicCellOf(expression.expr);
-
-                for (int i = 0; i < context.templates.words; i++) {
-                    set[i] = inner[i];
-                }
-            }
-
             return set;
         }
 

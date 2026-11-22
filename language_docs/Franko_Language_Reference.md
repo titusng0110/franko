@@ -9,7 +9,8 @@ Franko is a small statically typed language with:
 - tuple element access using `t.element` or `t._0` (see [Tuples](29-tuples.md));
 - dynamic arrays;
 - static arrays;
-- typed pointers using `ptr<T>`, `mview<T>`, and `view<T>`;
+- typed pointers using `ptr<T>`, `mview<T>`, and `view<T>`, where only
+  `view<T>` may point at another pointer;
 - explicit pointer operations:
   - `ptr(...)`, `mview(...)`, and `view(...)`;
   - `$(...)`;
@@ -25,11 +26,11 @@ Franko is a small statically typed language with:
   [Functions](19-functions.md));
 - struct methods with explicit `self` receivers (`ptr<X> self`, `mview<X> self`, `view<X> self`, see [Methods](28-methods.md));
 - `void` and non-`void` return types;
-- global variable declarations, which are always implicitly `const`,
+- global variable declarations, which must be declared `const`,
   read-only, and limited to passable-by-value types;
 - global function declarations;
 - `const` storage on locals and parameters for passable-by-value types
-  (globals are implicitly const; see [Declarations](18-declarations.md));
+  (globals must declare `const` explicitly; see [Declarations](18-declarations.md));
 - assignment;
 - blocks;
 - `if`;
@@ -297,7 +298,7 @@ namespace util {
 
 A namespace body may contain struct declarations, global variable declarations, function declarations, nested namespace declarations, and `#if` declaration conditionals. Imports and executable statements are not allowed inside a namespace body.
 
-Variables declared at program scope and variables declared inside a namespace body are both **globals** for all language rules. A namespace only changes the qualified name; it does not change mutability, initialization, or type validity. Every global is implicitly `const`, read-only after initialization, and must have a value-assignable type (see [Declarations](18-declarations.md#184-global-variable-declarations)).
+Variables declared at program scope and variables declared inside a namespace body are both **globals** for all language rules. A namespace only changes the qualified name; it does not change mutability, initialization, or type validity. Every global must declare `const` explicitly, is read-only after initialization, and must have a value-assignable type (see [Declarations](18-declarations.md#184-global-variable-declarations)).
 
 Nested namespaces may be written in two equivalent forms:
 
@@ -384,7 +385,7 @@ struct Point {
     int32 y = 0
 }
 
-int32 count = 0
+const int32 count = 0
 
 func main() -> int32 {
     return 0;
@@ -704,7 +705,7 @@ Integer overflow is not applied during evaluation. Range checking happens
 when the value is used in a concrete type context:
 
 ```franko
-int8 g = 300;   // evaluated to 300, then rejected: does not fit in int8
+const int8 g = 300;   // evaluated to 300, then rejected: does not fit in int8
 ```
 
 A shift whose constant right operand is negative cannot be evaluated; it
@@ -807,8 +808,11 @@ Pointers come in three permission levels — `ptr<T>` (owner), `mview<T>`
 (mutable view), `view<T>` (read-only view) — one capability model for all of
 them. See [Pointers](26-pointers.md).
 
-A pointer referent may itself be a pointer to unlimited depth: pointer
-stacks such as `ptr<ptr<T>>` are ordinary values. Pointers are forbidden
+Only a read-only `view<T>` may point at another pointer. `view<T>` referents
+may stack to unlimited depth, so `view<ptr<T>>`, `view<view<T>>`, and
+`view<view<ptr<T>>>` are ordinary values; writable stacks such as
+`ptr<ptr<T>>`, `ptr<view<T>>`, `mview<ptr<T>>`, and `mview<mview<T>>` are
+invalid. Pointers are forbidden
 in struct fields, static array elements, dynamic array elements, tuple
 elements, nested aggregates in those positions, and aggregates that are
 pointer referents, recursively; all three permissions are banned. See
@@ -973,11 +977,13 @@ aggregate value storage, recursively:
 - aggregates that are the referent of a pointer.
 
 There is no owned-versus-view distinction for aggregate membership: all
-three pointer permissions are rejected. A pointer referent may itself be a
-pointer to unlimited depth (pointer stacks such as `ptr<ptr<T>>` are
-ordinary values), but a pointer may refer to a struct, array, or tuple
-only when that aggregate contains no pointers. This is a type-validity
-error; see
+three pointer permissions are rejected. Only a read-only `view<T>` may point
+at another pointer, and `view<T>` stacks may nest to unlimited depth
+(`view<ptr<T>>`, `view<view<T>>`, `view<view<ptr<T>>>`). Writable stacks
+(`ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`, `mview<ptr<T>>`,
+`mview<view<T>>`, `mview<mview<T>>`) are invalid in every type position. A
+pointer may refer to a struct, array, or tuple only when that aggregate
+contains no pointers. These are type-validity errors; see
 [Pointers Cannot Appear in Aggregates](26-pointers.md#264-pointers-cannot-appear-in-aggregates)
 and [Stacked Pointers](26-pointers.md#263-stacked-pointers).
 
@@ -999,8 +1005,8 @@ Status st;
 ptr<int32> p;
 ptr<[int32]> ap;
 ptr<(int32, int32)> tp;
-ptr<ptr<int32>> pp;
 view<ptr<int32>> vp;
+view<view<int32>> vv;
 ```
 
 Invalid:
@@ -1021,15 +1027,22 @@ struct T { view<int32> v } // invalid: view field still banned
 ptr<[ptr<int32>]> p;       // invalid: referent aggregate contains a pointer
 ptr<[view<int32>]> q;      // invalid: referent aggregate contains a view
 ptr<(ptr<int32>, int32)> r; // invalid: referent tuple contains a pointer
+ptr<ptr<int32>> pp;         // invalid: writable pointer-to-pointer
+ptr<view<int32>> pv;        // invalid: writable pointer-to-view
+mview<ptr<int32>> mp;       // invalid: writable view-to-pointer
+mview<mview<int32>> mm;     // invalid: writable view-to-view
+view<ptr<ptr<int32>>> vpp;  // invalid: inner writable stack
 ```
 
 Static arrays nest: every level of `[[byte, 20], 12]` must satisfy the static array size rules (see [Arrays](21-arrays.md)).
 
-Global variables have an additional restriction: their type must be
+Global variables have an additional restriction: they must declare `const`
+explicitly, and their type must be
 **passable by value** (primitive, enum, pointer, or a struct/tuple with
 no pointer or array members). Arrays and aggregates with pointer or array
 members can only be local. Only read-only `view<T>` pointer globals are
-allowed; `ptr<T>` and `mview<T>` globals are rejected. See
+allowed; `ptr<T>` and `mview<T>` globals are rejected. A read-only stack such
+as `const view<ptr<T>> G = null` is valid. See
 [Declarations](18-declarations.md#184-global-variable-declarations) and
 [Pointer Globals](26-pointers.md#269-pointer-globals).
 
@@ -1193,12 +1206,14 @@ uint8 bad = unsafe_cast<uint8>(300);   // invalid: 300 does not fit uint8
 identical and the permission may only weaken
 (`ptr -> mview -> view`).
 
-Stacked pointers downgrade at the outermost level only: `ptr<ptr<T>>`
-may cast to `view<ptr<T>>`, keeping the inner pointer type identical.
-Casting *upwards* (`view` to `mview`/`ptr`) or across different pointee
-types is invalid. A cast whose referent is a struct, array, or tuple
+The referent type of a pointer cast must stay identical, so a read-only stack
+such as `view<ptr<T>>` can only be cast to another pointer with that same
+referent. A cast target containing a writable pointer stack
+(`ptr<ptr<T>>`, `ptr<view<T>>`, `mview<mview<T>>`, and so on) is rejected.
+Casting *upwards* (`view` to `mview`/`ptr`) or across different
+pointee types is invalid. A cast whose referent is a struct, array, or tuple
 containing a pointer is rejected: a pointer may refer to an aggregate
-only when that aggregate contains no pointers. Pointer stacks are not
+only when that aggregate contains no pointers. Read-only view stacks are not
 aggregates for this rule.
 
 ```franko
@@ -1641,15 +1656,15 @@ x += 1         // error
 x++            // error: equivalent to x += 1
 ```
 
-Every global variable is implicitly const, even when the declaration omits
-the `const` keyword. Namespace variables are globals too:
+Every global variable must declare `const` explicitly. Namespace variables
+are globals too:
 
 ```franko
-int32 G = 1
+const int32 G = 1
 G = 2          // error: Cannot assign to global variable 'G'
 
 namespace util {
-    int32 offset = 100
+    const int32 offset = 100
 }
 
 util::offset = 5   // error: Cannot assign to global variable 'offset'
@@ -1692,9 +1707,8 @@ Pointer assignment accepts an exactly matching pointer type, or one of
 the implicit pointer conversions:
 
 - a permission downgrade over an identical referenced type
-  (`ptr<T>` to `mview<T>`/`view<T>`, `mview<T>` to `view<T>`; stacked
-  pointers downgrade at the outermost level only, such as
-  `ptr<ptr<T>>` to `view<ptr<T>>`);
+  (`ptr<T>` to `mview<T>`/`view<T>`, `mview<T>` to `view<T>`; a read-only
+  stack such as `view<ptr<T>>` keeps its referent type identical);
 - the outermost static-to-dynamic array view decay
   (`mview<[T, N]>`/`view<[T, N]>` to `mview<[T]>`/`view<[T]>`, optionally
   combined with a downgrade from `ptr<[T, N]>` to `mview<[T]>`/`view<[T]>`).
@@ -2190,15 +2204,17 @@ qualified name, not the rules.
 
 Global rules:
 
-- **Every global is implicitly `const`.** The `const` keyword is accepted
-  but redundant. A global cannot be assigned, compound-assigned,
-  incremented, or written through a field or element access.
+- **Every global must declare `const`.** A source global without the
+  `const` keyword is rejected. A global cannot be assigned,
+  compound-assigned, incremented, or written through a field or element
+  access.
 - **The type must be passable by value:** a primitive integer, an enum, a
   pointer (`ptr<T>`, `mview<T>`, `view<T>`), or a struct/tuple with no
   pointer or array members. Arrays, dynamic arrays, and aggregates with
   pointer or array members cannot be globals.
-- **Only read-only pointer globals are allowed:** `view<T>` globals are
-  allowed; `ptr<T>` and `mview<T>` globals are rejected.
+- **Only read-only pointer globals are allowed:** `const view<T>` globals
+  are allowed, including read-only stacks such as `const view<ptr<T>> G`.
+  `ptr<T>` and `mview<T>` globals are rejected.
 - A global is initialized once before `main` and never mutated after that.
 - `ptr(global)` and `mview(global)` are rejected; `view(global)`
   is allowed. A global `view` therefore provides read-only access without
@@ -2234,17 +2250,18 @@ struct Point {
 
 enum<uint8> Mode { idle = 5, active = 9 }
 
-int32 G = 7
-Mode mode = Mode::active
-Point origin = Point { x = 1 }          // y = 5
-Point blank                             // x = 0, y = 5
-(int32, int32) pair = (int32, int32) { 4 }   // _0 = 4, _1 = 0
-view<int32> g_view = view(G)
-view<[byte, 5]> greeting = "hello"
-view<[int32, 3]> numbers = [1, 2, 3]
+const int32 G = 7
+const Mode mode = Mode::active
+const Point origin = Point { x = 1 }          // y = 5
+const Point blank                             // x = 0, y = 5
+const (int32, int32) pair = (int32, int32) { 4 }   // _0 = 4, _1 = 0
+const view<int32> g_view = view(G)
+const view<[byte, 5]> greeting = "hello"
+const view<[int32, 3]> numbers = [1, 2, 3]
+const view<ptr<int32>> pointer_slot = null
 
 namespace util {
-    int32 offset = 100                  // namespace global, same rules
+    const int32 offset = 100            // namespace global, same rules
 }
 ```
 
@@ -2256,9 +2273,9 @@ scope. Calls, casts, dereferences, indexing, member reads, and reads of
 other variables are compile errors:
 
 ```franko
-int32 a = otherGlobal               // invalid: reads a runtime global
-Point p = Point { x = readInput() } // invalid: runtime call
-int32 b = cast<int32>(someValue)    // invalid: runtime cast
+const int32 a = otherGlobal               // invalid: reads a runtime global
+const Point p = Point { x = readInput() } // invalid: runtime call
+const int32 b = cast<int32>(someValue)    // invalid: runtime cast
 ```
 
 Executable statements are not allowed at global scope.
@@ -2361,11 +2378,11 @@ The rules:
    `const` is not part of overload identity: `f(const int32)` and
    `f(int32)` are duplicate declarations. A method's `self` slot is always
    implicitly const; writing `const self` is allowed but redundant.
-8. **Every global is implicitly const.** The `const` keyword is optional
-   and redundant on globals. Globals use the static initializer forms in
+8. **Every global must declare `const`.** The `const` keyword is required
+   on source globals. Globals use the static initializer forms in
    [Global Variable Declarations](#184-global-variable-declarations) and
    cannot be assigned from any function. Namespace variables follow the
-   same rule.
+   same rule. Compiler-synthesized literal globals are exempt.
 
 `#is_passable_by_value` is exactly the type predicate `const` requires.
 
@@ -2418,7 +2435,7 @@ A parameter type must be **passable by value**:
 
 - a primitive integer type;
 - a declared enum type (see [Enums](31-enums.md));
-- a pointer type (`ptr<T>`, `mview<T>`, or `view<T>`), where `T` is any valid declared type. Pointer stacks such as `ptr<ptr<int32>>` are allowed as values, and a pointer may refer to a struct, array, or tuple only when that aggregate contains no pointers, so `ptr<[int32]>`, `mview<[int32, 8]>`, and `view<ptr<int32>>` are all passable while `ptr<[ptr<int32>]>` is rejected (see [Stacked Pointers](26-pointers.md#263-stacked-pointers) and [Pointers Cannot Appear in Aggregates](26-pointers.md#264-pointers-cannot-appear-in-aggregates)). Writable pointer-to-pointer parameters (`ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`, `mview<ptr<T>>`, `mview<view<T>>`, `mview<mview<T>>`) are forbidden; read-only `view<ptr<T>>`, `view<view<T>>`, and `view<mview<T>>` are allowed (see [Pointer Parameters and Returns](26-pointers.md#2610-pointer-parameters-and-returns)); or
+- a pointer type (`ptr<T>`, `mview<T>`, or `view<T>`), where `T` is any valid declared type. Only read-only `view<T>` may point at another pointer, so `view<ptr<T>>`, `view<view<T>>`, and `view<mview<T>>` are passable, while writable stacks (`ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`, `mview<ptr<T>>`, `mview<view<T>>`, `mview<mview<T>>`) are rejected. A pointer may refer to a struct, array, or tuple only when that aggregate contains no pointers, so `ptr<[int32]>`, `mview<[int32, 8]>`, and `view<ptr<int32>>` are all passable while `ptr<[ptr<int32>]>` is rejected (see [Stacked Pointers](26-pointers.md#263-stacked-pointers) and [Pointers Cannot Appear in Aggregates](26-pointers.md#264-pointers-cannot-appear-in-aggregates)); or
 - a struct type with no pointer or array members, recursively. A struct containing a static array or dynamic array is not passable: pass a pointer to it that points at non-pointer storage (for example `ptr<X>` with `ptr(s)` when ownership or lifecycle operations are needed, or `view<X>`/`mview<X>` for read/write access). See [Structs](27-structs.md); or
 - a tuple type with no pointer or array members, recursively. A tuple containing a static array or dynamic array is not passable, exactly like a struct with such a field. `void` cannot be a tuple element. See [Tuples](29-tuples.md).
 
@@ -3043,11 +3060,12 @@ means a non-generic `Box`, while `ptr<Box<T>>` means a generic instance.
 ## 20.6 Nested Generic Types
 
 Generic arguments compose with the ordinary type constructors. A generic
-argument may itself be a stacked pointer such as `ptr<int32>` when the
-resulting type is a pointer stack used as a local, parameter, or
-`view<ptr<T>>` out-parameter shape; it is rejected when instantiation
-would place a pointer inside an aggregate (struct field, array element,
-tuple element, or pointer referent aggregate) or in a return type:
+argument may itself be a pointer such as `ptr<int32>` when the resulting type
+is a read-only view stack used as a local or parameter, such as
+`view<ptr<int32>>`; it is rejected when the argument contains a writable
+pointer stack (`ptr<ptr<T>>`, `ptr<view<T>>`, `mview<ptr<T>>`, and so on),
+places a pointer inside an aggregate (struct field, array element, tuple
+element, or pointer referent aggregate), or appears in a return type:
 
 ```franko
 #generic struct Pair<typename A, typename B> {
@@ -3164,10 +3182,9 @@ each concrete argument. A generic function or method cannot return a
 pointer, and a generic struct cannot hold a pointer: instantiating `T` (or
 any nested combination such as `[T]`, `(T, int32)`, or a referent
 aggregate) in a field or return position with a pointer type is rejected.
-Stacked pointers such as `ptr<ptr<int32>>` remain ordinary pointer values
-and are allowed as locals and parameters; read-only stacked shapes such as
-`view<ptr<int32>>` are allowed as parameters, while writable
-pointer-to-pointer parameters are forbidden (see
+Only read-only view stacks such as `view<ptr<int32>>` are allowed as locals
+and parameters; writable pointer-to-pointer shapes (`ptr<ptr<T>>`,
+`ptr<view<T>>`, `mview<mview<T>>`, and so on) are rejected (see
 [Pointers](26-pointers.md#2610-pointer-parameters-and-returns)). Use
 `#is_assignable`, `#is_passable_by_value`, and `#is_returnable_by_value`
 to test what an instantiated argument supports:
@@ -3411,7 +3428,7 @@ Arrays may be nested:
 
 Arrays are not arithmetic values and cannot be directly assigned as ordinary values.
 
-Arrays cannot be **global variables**. Globals are implicitly const and must
+Arrays cannot be **global variables**. Globals must declare `const` and must
 be value-assignable; declare arrays inside a function and pass them through
 `ptr`/`mview`/`view` when they need to outlive a call.
 
@@ -3782,7 +3799,7 @@ constant elements, like a string literal (`ptr` and `mview` globals are
 rejected):
 
 ```franko
-view<[int32, 4]> G = [1, 2, 3, 4];
+const view<[int32, 4]> G = [1, 2, 3, 4];
 
 func main() -> int32 {
     stdout($(G)[3]);         // 4
@@ -4545,7 +4562,7 @@ A `view` global may be initialized with a string expression, including
 a folded concatenation (`ptr` and `mview` globals are rejected):
 
 ```franko
-view<[byte, 5]> GREETING = "he" + "llo";
+const view<[byte, 5]> GREETING = "he" + "llo";
 
 func main() -> int32 {
     stdout($(GREETING).length());   // 5
@@ -4553,7 +4570,7 @@ func main() -> int32 {
 }
 ```
 
-The global is implicitly const and the view is read-only. A non-pointer
+The global must declare `const` and the view is read-only. A non-pointer
 global cannot hold a string view; global variables must be value-assignable.
 
 ## 24.7 Empty Strings
@@ -4611,7 +4628,7 @@ const Point p { x = 1 }
 
 Declaration initialization is evaluated once as part of the declaration; a
 `const` variable can therefore be initialized here and nowhere else. Every
-global is implicitly const. At global scope the static initializer forms are
+global must declare `const`. At global scope the static initializer forms are
 constant expressions, enum variants, `null`, string expressions, array
 literals through a pointer type, `view` of a global, and struct/tuple
 aggregate literals with static entries. See
@@ -4850,9 +4867,8 @@ ptr<[int32]> ap;
 ```
 
 Pointers are values. They can be assigned and passed down to callees, but
-they cannot be stored in aggregates, returned, or written back through
-writable pointer-to-pointer parameters. Pointer stacks are allowed, and only read-only
-pointer globals are allowed.
+they cannot be stored in aggregates or returned. Only a read-only `view<T>`
+may point at another pointer, and only read-only pointer globals are allowed.
 
 Pointers are typed, assignable, copyable, dereferenceable, and comparable.
 
@@ -4894,7 +4910,7 @@ This limits a const struct receiver to `view<X> self` methods.
 holding `p`: when `p` is a const `ptr<int32>`, `$(p) = 5` is valid and
 `p = ...` is not. See [Declarations](18-declarations.md#188-const-storage).
 
-Every global variable is implicitly const, so `ptr(global)` and
+Every global variable must declare `const`, so `ptr(global)` and
 `mview(global)` are rejected; use `view(global)` for read-only
 access. Taking a mutable pointer to a field or element of a global is
 rejected for the same reason.
@@ -4917,16 +4933,30 @@ $(v).length();  // intrinsic over the pointee
 
 ## 26.3 Stacked Pointers
 
-A pointer referent may itself be a pointer, to unlimited depth:
+Only a read-only `view<T>` may point at another pointer. View stacks may nest
+to unlimited depth:
 
 ```franko
-ptr<ptr<int32>> a
-view<mview<ptr<int32>>> b
+view<ptr<int32>> a
+view<view<int32>> b
+view<mview<ptr<int32>>> c
 ```
 
-Stacks are ordinary pointer values. A local `ptr<ptr<T>>` may be
-downgraded to `view<ptr<T>>` at a call. This preserves stacked-pointer
-passing without letting a callee write a pointer into caller storage.
+Writable stacks are invalid in every type position:
+
+```franko
+ptr<ptr<int32>> a        // invalid
+ptr<view<int32>> b       // invalid
+ptr<mview<int32>> c      // invalid
+mview<ptr<int32>> d      // invalid
+mview<view<int32>> e     // invalid
+mview<mview<int32>> f    // invalid
+view<ptr<ptr<int32>>> g  // invalid: the inner stack is writable
+```
+
+The rule exists because a writable pointer-to-pointer would let a callee
+replace a pointer in caller storage. Passing a pointer to a callee can still
+be read-only through `view<ptr<T>>`.
 
 A pointer may refer to a struct, array, or tuple only when that aggregate
 contains no pointers.
@@ -4955,8 +4985,8 @@ struct Bad {
 [int32, 4] b            // valid: no pointers
 (view<int32>, int32) p  // invalid: tuple element is a pointer
 ptr<[ptr<int32>]> q     // invalid: referent aggregate contains a pointer
-ptr<ptr<int32>> ok      // valid: pointer stack
 view<ptr<int32>> vok    // valid: read-only pointer to a pointer
+view<view<int32>> vvok  // valid: read-only view stack
 ```
 
 Use a dynamic array with a separate length, or a pool index from
@@ -5089,18 +5119,21 @@ non-pointer element storage.
 
 ## 26.9 Pointer Globals
 
-Only read-only pointer globals are allowed:
+Only read-only pointer globals are allowed, and every global must declare
+`const`:
 
-- `view<T>` globals are allowed.
+- `const view<T>` globals are allowed, including read-only stacks such as
+  `const view<ptr<T>>`.
 - `ptr<T>` globals are rejected.
 - `mview<T>` globals are rejected.
 
 ```franko
-view<[byte, 5]> greeting = "hello"   // valid: read-only global view
-view<[int32, 3]> numbers = [1, 2, 3] // valid
+const view<[byte, 5]> greeting = "hello"   // valid: read-only global view
+const view<[int32, 3]> numbers = [1, 2, 3] // valid
+const view<ptr<int32>> slot = null         // valid: read-only stack
 
-ptr<int32> p                        // invalid as a global
-mview<[byte]> m                     // invalid as a global
+const ptr<int32> p                        // invalid as a global
+const mview<[byte]> m                     // invalid as a global
 ```
 
 A `view` global provides read-only access without exposing mutable
@@ -5123,11 +5156,12 @@ func bad() -> view<[byte]> {   // invalid: pointer return
 }
 ```
 
-Writable pointer-to-pointer parameters are forbidden:
+Writable pointer-to-pointer parameters are forbidden by the same rule that
+applies to every type position:
 
 - `ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`;
 - `mview<ptr<T>>`, `mview<view<T>>`, `mview<mview<T>>`;
-- any equivalent nested form.
+- any equivalent nested form, including inside `view<...>`.
 
 Read-only pointer-to-pointer parameters are allowed:
 
@@ -5144,9 +5178,9 @@ func write(ptr<ptr<int32>> p) -> void {  // invalid
 ```
 
 Pointer values may flow into a callee and downward, but cannot flow back
-up through returns, aggregates, mutable globals, or writable pointer
-out-parameters. To produce aggregate or buffer output, write through an
-out-parameter that points at non-pointer storage.
+up through returns, aggregates, or mutable globals. To produce aggregate or
+buffer output, write through an out-parameter that points at non-pointer
+storage.
 
 ## 26.11 Permission Propagation (Nested Types)
 
@@ -5484,7 +5518,7 @@ xs[i].field           // element of a static or dynamic array
 - **Declaration initialization.** `P b = a;` and `P c = f();` are valid for locals and copy the whole struct value as part of the declaration.
 - **Aggregate literals.** `P p = P { field = value, ... };` default-constructs a temporary, assigns the named fields in source order, then assigns the whole temporary to the declaration target. Empty and partial literals are legal. The struct must be value-assignable to be constructed this way, even when it declares `OPERATOR_MOV`. See [Aggregate Literals](30-aggregate-literals.md).
 - **Field-wise declaration initializers.** `P p { field = value, ... }` declares `p` and assigns each named field directly, without a temporary and without invoking `OPERATOR_MOV`. This form works for pointer-only structs.
-- **Global declarations.** Global structs are statically allocated and implicitly const. The struct must be value-assignable, so pointer-only structs cannot be global. Fields without explicit defaults start at zero (enum fields start at their enum's first variant); fields with defaults receive their default values. Global initialization happens before `main` runs.
+- **Global declarations.** Global structs are statically allocated and must declare `const`. The struct must be value-assignable, so pointer-only structs cannot be global. Fields without explicit defaults start at zero (enum fields start at their enum's first variant); fields with defaults receive their default values. Global initialization happens before `main` runs.
 
 Tuples follow the same rules for their elements: local tuple elements without a value are indeterminate; global tuple storage is zero-initialized, and declaration initialization copies a whole tuple value.
 
@@ -5498,12 +5532,12 @@ struct Point {
     int32 y = 0
 }
 
-Point origin;
-int32 scale = 2;
+const Point origin;
+const int32 scale = 2;
 ```
 
 - Global variable initializers (`= constExpr`) are for primitive globals only; a struct-typed global rejects `= constExpr` as a type mismatch. Use a struct aggregate literal instead.
-- Every global is implicitly const and must be value-assignable; a pointer-only struct cannot be a global. Struct globals are initialized before `main` runs, and executable statements remain invalid at global scope (see [Program Structure](03-program-structure.md)).
+- Every global must declare `const` and must be value-assignable; a pointer-only struct cannot be a global. Struct globals are initialized before `main` runs, and executable statements remain invalid at global scope (see [Program Structure](03-program-structure.md)).
 
 ## 27.10 Restrictions Summary
 
@@ -5624,7 +5658,8 @@ The creation intrinsic enforces the receiver's permission: calling a
 (`ptr(...) requires allocation rights (ptr) over its target`), while
 a `view<X> self` method is callable through any receiver. When the
 receiver is an lvalue reached through an inner pointer (for example
-`$($(v)[0]).increment()` where the element is an `mview<X>`), that inner
+`$($(vp)).increment()` where `vp` is a `view<ptr<X>>` and the inner pointer
+is `ptr<X>`), that inner
 pointer's own permission applies. Pointers cannot be stored in an
 array, struct, tuple, or pointer referent aggregate, for any permission;
 see
@@ -6261,7 +6296,7 @@ Literal lit = Literal { x = 0, def = 1 }
 Aggregate literals are expressions, but they are only valid in the specific
 value-consuming contexts listed in [Allowed Expression Contexts](#306-allowed-expression-contexts).
 A struct or tuple aggregate literal may also initialize a global, where every
-entry must be a static value; the global is then implicitly const.
+entry must be a static value; the global must declare `const`.
 
 ## 30.1 Struct Literal Expressions
 
@@ -7197,9 +7232,9 @@ Current limitations of the pointer null-state check:
 - values of unknown provenance (parameters and unresolved call results) are treated as maybe-null: dereferencing one is a warning, not an error, and a null value may still flow through them;
 - only plain pointer **variables** are tracked. Pointers cannot be stored in
   aggregates, so there is no field or element state to track; a pointer
-  reached only through a stacked-pointer dereference chain (for example
-  `$($(pp))`) is tracked with reduced precision and some null flows
-  through stacked pointers may be missed;
+  reached only through a read-only view-stack dereference chain (for example
+  `$($(vp))`) is tracked with reduced precision and some null flows
+  through view stacks may be missed;
 - functions cannot return pointers, so there is no returned-pointer null
   state to track;
 - global view slots are immutable, so there is no global null-state write to track;
@@ -7218,9 +7253,10 @@ to the tightest pointer that fits. See the "Capability Linter" section of
 ## 32.9 Dangling-Pointer Checking
 
 Pointers are downward-only values: they may be passed into callees but
-never flow back up through returns, aggregates, mutable globals, or
-writable pointer-to-pointer parameters. Those escapes are rejected by the type
-rules (see [Pointers](26-pointers.md)). The dangling-pointer check covers
+never flow back up through returns, aggregates, or mutable globals.
+Writable pointer-to-pointer types do not exist, so there is no
+pointer-out-parameter escape to track either. Those escapes are rejected by the
+type rules (see [Pointers](26-pointers.md)). The dangling-pointer check covers
 what remains: use of a pointer after its inner block or loop body has
 ended, and passing such a pointer as a call argument. Each function
 reports its own lifetime diagnostics, and code removed as unreachable
@@ -7319,9 +7355,9 @@ one is safe. Global initializers are never checked as function bodies.
 
 The check intentionally does not detect:
 
-- stacked-pointer chains beyond plain-variable precision: a pointer
-  reached only through several layers of `$($(pp))` dereferences may be
-  missed, and loop-carried stacked-pointer facts are conservative;
+- read-only view-stack chains beyond plain-variable precision: a pointer
+  reached only through several layers of `$($(vp))` dereferences may be
+  missed, and loop-carried view-stack facts are conservative;
 - every loop-carried lifetime fact: loops are checked conservatively, so a
   pointer that becomes dangling only on a later iteration may be missed;
 - every escape through a recursive or very deep call chain.
@@ -7887,11 +7923,14 @@ compilation target. Exactly one OS constant and one architecture constant
 are `1`.
 
 ```franko
-int32 os_count = #IS_LINUX + #IS_WINDOWS + #IS_MACOS;
-int32 arch_count = #IS_X86_64 + #IS_ARM64;
+const int32 os_count = #IS_LINUX + #IS_WINDOWS + #IS_MACOS;
+const int32 arch_count = #IS_X86_64 + #IS_ARM64;
 
-stdout(os_count);    // 1
-stdout(arch_count);  // 1
+func main() -> int32 {
+    stdout(os_count);    // 1
+    stdout(arch_count);  // 1
+    return 0
+}
 ```
 
 `#` names are not variables. They cannot be assigned to, passed around, or
@@ -8476,7 +8515,7 @@ positions:
 
 ```franko
 [int32, #IS_LINUX] xs         // invalid
-int32 g = #IS_LINUX           // invalid: global const initializer
+const int32 g = #IS_LINUX     // invalid: global const initializer
 ```
 
 Do not expect `#if` to create a scope:
@@ -8620,9 +8659,9 @@ properties. Globals cannot be dynamic arrays. See
 
 The compiler does not fully track dangling pointers. It detects using a
 pointer after its inner block or loop body has ended and passing such a
-pointer as a call argument. Pointer returns, aggregate stores, mutable
-global stores, and writable pointer-to-pointer parameters are rejected
-by the type rules, so there is no return/store path left to track.
+pointer as a call argument. Pointer returns, aggregate stores, and mutable
+global stores are rejected by the type rules, and writable pointer-to-pointer
+types do not exist, so there is no return/store path left to track.
 Decayed static-array views refer to their original array, so a decayed
 view of local array storage dangles exactly like any other pointer to
 that local once the block ends. Stacked-pointer chains, loop-carried
@@ -8644,7 +8683,7 @@ The unary plus operator does not exist in the language:
 
 Shift compound assignments (`<<=`, `>>=`) also do not exist: assignment has plain `=` plus the arithmetic (`+=`, `-=`, `*=`, `/=`, `%=`) and bitwise (`&=`, `|=`, `^=`) compound forms (see [Assignment](16-assignment.md)).
 
-Struct comparison and assignment operators are overloadable through `OPERATOR_*` methods. Arithmetic, bitwise, shift, logical, and unary operators are not overloadable; a struct operand is still rejected for those operators. A passable-by-value struct cannot declare `OPERATOR_MOV`; only non-passable structs without pointers may opt into custom whole-value assignment. Compound assignment methods remain available on passable-by-value structs. `const` is limited to passable-by-value locals, parameters, and globals; it cannot be used on arrays, aggregates with pointer or array members, `void`, or struct fields. Global variables are always implicitly const. See [Operators](13-operators.md#1310-struct-operator-overloading) and [Declarations](18-declarations.md#188-const-storage).
+Struct comparison and assignment operators are overloadable through `OPERATOR_*` methods. Arithmetic, bitwise, shift, logical, and unary operators are not overloadable; a struct operand is still rejected for those operators. A passable-by-value struct cannot declare `OPERATOR_MOV`; only non-passable structs without pointers may opt into custom whole-value assignment. Compound assignment methods remain available on passable-by-value structs. `const` is limited to passable-by-value locals, parameters, and globals; it cannot be used on arrays, aggregates with pointer or array members, `void`, or struct fields. Global variables must declare `const` explicitly. See [Operators](13-operators.md#1310-struct-operator-overloading) and [Declarations](18-declarations.md#188-const-storage).
 
 ## 36.13 String Literals Cannot Initialize Arrays
 
@@ -8686,7 +8725,7 @@ Only `if`, `while`, `for`, `break`, and `continue` control flow is implemented. 
 
 Only struct declarations, global variable declarations, function declarations, namespace declarations, imports, and `#if` declaration conditionals are valid at global scope.
 
-Executable statements are invalid at global scope. Global variables are implicitly const and must be passable by value, so arrays and aggregates with pointer or array members cannot be global. Static struct/tuple aggregate literals may initialize globals; field-wise declaration initializers remain local-only. See [Aggregate Literals](30-aggregate-literals.md) and [Declarations](18-declarations.md#184-global-variable-declarations).
+Executable statements are invalid at global scope. Global variables must declare `const` and must be passable by value, so arrays and aggregates with pointer or array members cannot be global. Static struct/tuple aggregate literals may initialize globals; field-wise declaration initializers remain local-only. See [Aggregate Literals](30-aggregate-literals.md) and [Declarations](18-declarations.md#184-global-variable-declarations).
 
 ## 36.16 No C-Style Casts, Ternary, or Multiple Declarators
 
@@ -8703,8 +8742,8 @@ duration of the full expression. The operator method must not retain the
 borrowed `other` view beyond the call.
 
 The direct escape is closed by the operator signatures (`uint8`/`void`
-returns): operator methods cannot return pointers, and pointers cannot be
-stored in aggregates or written through writable pointer-to-pointer parameters,
+returns): operator methods cannot return pointers, pointers cannot be
+stored in aggregates, and writable pointer-to-pointer types do not exist,
 so the borrowed view cannot be retained beyond the call. Using it after
 the full expression ends is a use-after-scope error. Ordinary
 non-operator methods with `view<T>` parameters are checked the same way.
@@ -8738,9 +8777,9 @@ array, struct, or tuple, and no pointer referent may be an aggregate that
 contains a pointer. This includes `[ptr<T>]`, `[ptr<T>, N]`, struct fields
 of type `ptr<T>` or `view<T>`, tuple elements of type `ptr<T>` or
 `view<T>`, and `ptr<[ptr<T>]>` or `view<[view<T>]>` whose referent
-aggregate contains a pointer. Pointer stacks such as `ptr<ptr<T>>` and
-read-only `view<ptr<T>>` remain allowed. The declaration is rejected by
-type checking.
+aggregate contains a pointer. Only read-only view stacks such as
+`view<ptr<T>>` and `view<view<T>>` remain allowed; writable stacks such as
+`ptr<ptr<T>>` are rejected by type checking.
 
 The restriction keeps downward-only pointers from escaping into
 unrelated storage. Keep pointers as direct variables, parameters, or
@@ -8973,22 +9012,22 @@ Values intended to be constants use `ALL_CAPS_WITH_UNDERSCORES`.
 casing, but `const int32 MAX_SIZE = 10` is the recommended style:
 
 ```franko
-byte IS_WINDOWS = 0
-int32 MAX_SIZE = 10
+const byte IS_WINDOWS = 0
+const int32 MAX_SIZE = 10
 ```
 
 A constant that belongs to a private member scope uses the single-underscore
 prefix:
 
 ```franko
-int32 _END = 0xFFFFFFFF
-int32 _ALLOCATED = 0xFFFFFFFE
+const int32 _END = 0xFFFFFFFF
+const int32 _ALLOCATED = 0xFFFFFFFE
 ```
 
 An internal constant adds the two-underscore prefix:
 
 ```franko
-int32 __SECRET_CONSTANT = 42
+const int32 __SECRET_CONSTANT = 42
 ```
 
 ## 37.7 Private and Internal Prefixes
@@ -9515,7 +9554,7 @@ Dynamic array fields are not allocated as part of the struct declaration; alloca
 
 ## 38.19 Struct Globals
 
-Global variables are implicitly const and are initialized before `main`.
+Global variables must declare `const` and are initialized before `main`.
 A struct global must be passable by value.
 
 ```franko
@@ -9524,9 +9563,9 @@ struct Point {
     int32 y = 0
 }
 
-int32 scale = 2;
-Point origin = Point { x = 2 };   // y gets its field default
-Point blank;                      // x = 0, y = 0
+const int32 scale = 2;
+const Point origin = Point { x = 2 };   // y gets its field default
+const Point blank;                      // x = 0, y = 0
 
 func main() -> int32 {
     stdout(origin.x);   // 2

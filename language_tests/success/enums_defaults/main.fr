@@ -14,7 +14,7 @@ struct Wrapper {
     Entity inner
 }
 
-Status g;
+const Status g;
 
 func main() -> int32 {
     [Status, 2] g_stats

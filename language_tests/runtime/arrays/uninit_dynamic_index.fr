@@ -3,7 +3,7 @@ import "franko/stdio"
 // Runtime fixture: arrays/uninit_dynamic_index
 // The array is only possibly initialized, so the checker reports a warning
 // and the runtime still aborts on the uninitialized element read.
-int32 C = 0
+const int32 C = 0
 
 func read_first(ptr<[int32]> p) -> int32 {
     return $(p)[0]

@@ -218,7 +218,7 @@ constant elements, like a string literal (`ptr` and `mview` globals are
 rejected):
 
 ```franko
-view<[int32, 4]> G = [1, 2, 3, 4];
+const view<[int32, 4]> G = [1, 2, 3, 4];
 
 func main() -> int32 {
     stdout($(G)[3]);         // 4

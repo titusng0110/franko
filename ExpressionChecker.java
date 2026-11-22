@@ -780,6 +780,10 @@ public class ExpressionChecker {
         }
 
         if (node.type.kind == SastTypeKind.PTR) {
+            if (!types.ensureNoWritablePointerStack(node.type, "Cast target")) {
+                return;
+            }
+
             SastType referent = node.type.referencedType;
 
             if (referent != null

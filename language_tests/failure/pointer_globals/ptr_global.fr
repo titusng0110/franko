@@ -1,4 +1,4 @@
-ptr<int32> p = null
+const ptr<int32> p = null
 
 func main() -> int32 {
     return 0

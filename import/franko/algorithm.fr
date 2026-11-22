@@ -1,6 +1,6 @@
 namespace std {
     // franko/algorithm: generic in-place quicksort and heapsort.
-    view<[uint32, 128]> __RANDOM_PIVOTS = [
+    const view<[uint32, 128]> __RANDOM_PIVOTS = [
         0x5694C774, 0xBCF2DC90, 0xC22D6ECF, 0x82DF89C3, 0x2E5D3BB4, 0x11754AC0, 0x68E420EE, 0xD2794F96,
         0x5B22CDE9, 0xA49A1665, 0x59D5FEF7, 0x596C9D24, 0xB5AA244F, 0xBC390961, 0x747F2BF2, 0x4546145D,
         0xBB3A57E1, 0xFD0D1D76, 0xE36237A5, 0x64E4AB28, 0x8407E185, 0xA4462908, 0x637D4682, 0x1DB262CA,

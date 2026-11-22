@@ -10,7 +10,7 @@ import "franko/stdio"
 // original mode 2 / count N, so indexing the static storage works.
 // ============================================================
 
-view<[int32, 4]> global_value = [1, 2, 3, 4]
+const view<[int32, 4]> global_value = [1, 2, 3, 4]
 
 func take_dynamic(view<[int32]> v) -> int32 {
     return $(v)[0]

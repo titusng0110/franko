@@ -125,9 +125,9 @@ Current limitations of the pointer null-state check:
 - values of unknown provenance (parameters and unresolved call results) are treated as maybe-null: dereferencing one is a warning, not an error, and a null value may still flow through them;
 - only plain pointer **variables** are tracked. Pointers cannot be stored in
   aggregates, so there is no field or element state to track; a pointer
-  reached only through a stacked-pointer dereference chain (for example
-  `$($(pp))`) is tracked with reduced precision and some null flows
-  through stacked pointers may be missed;
+  reached only through a read-only view-stack dereference chain (for example
+  `$($(vp))`) is tracked with reduced precision and some null flows
+  through view stacks may be missed;
 - functions cannot return pointers, so there is no returned-pointer null
   state to track;
 - global view slots are immutable, so there is no global null-state write to track;
@@ -146,9 +146,10 @@ to the tightest pointer that fits. See the "Capability Linter" section of
 ## 32.9 Dangling-Pointer Checking
 
 Pointers are downward-only values: they may be passed into callees but
-never flow back up through returns, aggregates, mutable globals, or
-writable pointer-to-pointer parameters. Those escapes are rejected by the type
-rules (see [Pointers](26-pointers.md)). The dangling-pointer check covers
+never flow back up through returns, aggregates, or mutable globals.
+Writable pointer-to-pointer types do not exist, so there is no
+pointer-out-parameter escape to track either. Those escapes are rejected by the
+type rules (see [Pointers](26-pointers.md)). The dangling-pointer check covers
 what remains: use of a pointer after its inner block or loop body has
 ended, and passing such a pointer as a call argument. Each function
 reports its own lifetime diagnostics, and code removed as unreachable
@@ -247,9 +248,9 @@ one is safe. Global initializers are never checked as function bodies.
 
 The check intentionally does not detect:
 
-- stacked-pointer chains beyond plain-variable precision: a pointer
-  reached only through several layers of `$($(pp))` dereferences may be
-  missed, and loop-carried stacked-pointer facts are conservative;
+- read-only view-stack chains beyond plain-variable precision: a pointer
+  reached only through several layers of `$($(vp))` dereferences may be
+  missed, and loop-carried view-stack facts are conservative;
 - every loop-carried lifetime fact: loops are checked conservatively, so a
   pointer that becomes dangling only on a later iteration may be missed;
 - every escape through a recursive or very deep call chain.

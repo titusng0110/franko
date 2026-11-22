@@ -23,7 +23,7 @@ Arrays may be nested:
 
 Arrays are not arithmetic values and cannot be directly assigned as ordinary values.
 
-Arrays cannot be **global variables**. Globals are implicitly const and must
+Arrays cannot be **global variables**. Globals must declare `const` and must
 be value-assignable; declare arrays inside a function and pass them through
 `ptr`/`mview`/`view` when they need to outlive a call.
 

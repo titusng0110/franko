@@ -1,8 +1,8 @@
 import "franko/stdio"
 
-view<[byte, 5]> greeting = "hello"
-view<[int32, 3]> numbers = [1, 2, 3]
-view<int32> g_view = null
+const view<[byte, 5]> greeting = "hello"
+const view<[int32, 3]> numbers = [1, 2, 3]
+const view<int32> g_view = null
 
 func main() -> int32 {
     stdout($(greeting).length())

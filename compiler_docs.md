@@ -10,7 +10,7 @@ Do not add comments to the Java source files. All design notes belong here.
 
 - **Language**: Franko (`.fr`) — a small statically-typed language with fluid
   integer constants, dynamic/static arrays, tuples, enums, a downward-only capability-based pointer system
-  (`ptr`/`mview`/`view` with stacked pointers, no aggregate members, no returns, read-only globals), structs with methods, namespaces, and imports.
+  (`ptr`/`mview`/`view` with read-only view stacks, no aggregate members, no returns, explicit-const read-only globals), structs with methods, namespaces, and imports.
 - **Compiler**: 98 hand-written Java files at the repo root, plus an ANTLR4
   grammar (`Franko.g4`). The compiler is a **transpiler to C++14**: it emits one
   C++ translation unit, splices it into a program template, and the resulting
@@ -933,7 +933,8 @@ the `ExpressionLowering` coordinator (constructed with the shared `SymbolTable`
 + `ConstExpressionEvaluator`; it builds the `ExpressionAnalyzer`,
 `ArrayLowerer`, `ArrayLiteralLowerer`, and `SemanticTypeResolver` and wires
 them together).
-Globals are registered with `isConst = true`. They additionally accept the
+Globals are registered with `isConst = true` and `explicitConst = item.isConst`.
+They additionally accept the
 static initializers (`null`, `view` over a global, enum variants, constant
 array literals, string expressions, and static struct/tuple aggregate
 literals), canonicalize them through the global initializer path, and carry
@@ -1116,9 +1117,12 @@ The symbol model is one final tagged class with `SymbolKind` =
 `VARIABLE`, `PARAMETER`, `GLOBAL`, `FUNCTION`, `METHOD`. Fields: `name`,
 `namespace`, `type`, `parameters`, `isBuiltin`, `isConst`, `inlineMode`, `owner`, `index`,
 `compileTimeConstantValue`, `literalBytes`, `literalValues`,
-`parameterDefault`, `genericGroup`, `genericHash`. `isConst` is
+`parameterDefault`, `genericGroup`, `genericHash`, `explicitConst`. `isConst` is
 carried only by variables, parameters, and globals; it is not part of the
 type, signature key, mangling, overload identity, or emitted C++ name.
+`explicitConst` is analysis-only: it records whether a source global wrote the
+`const` keyword, is set during registration, and is not serialized or part of
+any identity or emitted name.
 `inlineMode` (`DEFAULT`, `INLINE`, `NOINLINE`) is carried only by functions
 and methods and is likewise not part of any identity or mangling; it is
 copied from the declaration during semantic registration.
@@ -1624,8 +1628,8 @@ value-assignable types`), and an uninitialized local const whose type is not
 fully default-initialized warns (`Const variable '…' has no initializer and
 type '…' is not fully default-initialized`); parameters and globals never get
 the rule-4 warning because they are initialized before the body runs.
-Every source global is implicitly const and additionally runs a
-global-specific value-assignability check (arrays and pointer-only aggregates
+Every source global must declare `const` explicitly (`Symbol.explicitConst`)
+and additionally runs a global-specific value-assignability check (arrays and pointer-only aggregates
 are rejected with a global-variable diagnostic); internal literal-backed
 globals are exempt.
 It also requires static array sizes to be constant, positive, and fit `uint32` (zero is
@@ -1725,7 +1729,7 @@ and pointer/region rules remain in one place.
 The shared leaf utility: type predicates (`isVoidType`, `isIntegral`,
 `isPointerType`, `isDynamicArrayType`, …), classification
 (`isAssignableType`, `isPassableByValueType`, `isReturnableByValueType`,
-`isWritablePointerToPointer`, `isValidFunctionReturnType`), `ensure*` helpers that
+`isValidFunctionReturnType`), `ensure*` helpers that
 report diagnostics, assignment compatibility (`ensureAssignable`), operator
 operand rules (`ensureSameIntegralTypeOrFit`,
 `ensureMixedIntegralOperandsWithConstantFit`, `ensureValidShiftOperands`),
@@ -1759,13 +1763,14 @@ stopping at pointer boundaries for referent inspection;
 `ensureNoPointerInAggregateStorage` reports the downward-only diagnostic.
 The ban rejects pointers in struct fields, static and dynamic array elements,
 tuple elements, nested aggregates, and aggregates that are pointer referents;
-pointer-to-pointer stacks remain legal. `isAssignableType` is true for
+read-only view stacks remain legal. `isAssignableType` is true for
 primitives, enums, and pointers, and for structs/tuples with no pointer or
 array members; `isPassableByValueType` adds the array-member ban;
 `isReturnableByValueType` is true for primitives and enums and for structs/tuples
 with no pointer or array members, false for pointers and arrays;
-`isWritablePointerToPointer` is true for `ptr<P>` and `mview<P>` where `P`
-is a pointer type. `isValidFunctionReturnType` is `void` or
+`ensureNoWritablePointerStack` rejects `ptr<T>`/`mview<T>` whose referent is
+another pointer, recursively, in every declared type position.
+`isValidFunctionReturnType` is `void` or
 `isReturnableByValueType`; `ensureValidFunctionReturnType` emits a dedicated
 pointer-return diagnostic and directs non-pointer failures to an out-parameter
 that points at non-pointer storage.
@@ -1833,16 +1838,13 @@ After the walk the context flattens:
   is only an allocation hint: each state grows exactly to the required capacity
   if an analyzed path needs more slots.
 - Per-function active layouts: `functionVariableIds` (globals, parameters, and
-  locals), `functionPointerIndices`, `functionVariableWordIds`,
-  `functionAssignmentSiteIds` (every `SastKind.ASSIGN` in the function), and
-  `functionAssignmentSiteWordIds`. The context also records the maximum active
-  counts/word counts across all functions; the three state classes size their
-  snapshot arenas from those maxima and switch to the current function's lists
-  at `beginFunction` (`setFunction`). Globals are included in every function
-  layout; assignment-site lists are the active width for `slotSource`. The
-  context also records the owner function for each maximum
-  active pointer/variable-word/assignment-site/assignment-site-word width, so a
-  limit diagnostic can name the function responsible for the row size.
+  locals), `functionPointerIndices`, and `functionVariableWordIds`. The context
+  also records the maximum active counts/word counts across all functions; the
+  state classes size their snapshot arenas from those maxima and switch to the
+  current function's lists at `beginFunction` (`setFunction`). Globals are
+  included in every function layout. The context also records the owner
+  function for each maximum active pointer/variable-word width, so a limit
+  diagnostic can name the function responsible for the row size.
 - `templates`/`templateSets`: a `MemoryTemplateRegistry` sized from the maximum
   parameter count of any function, the global count, and
   the variable count.
@@ -1888,7 +1890,7 @@ fixed IDs: `NULL`, `NONNULL`, `UNKNOWN`, `CONST`, `LOCAL`, `UNKNOWN_CELL`, and
 `LOCAL_CELL`; the last two are reserved and current checker code does not emit
 them.
 
-`MemoryTemplateRegistry` lays out the rest with `PARAM_STRIDE = 10` slots per
+`MemoryTemplateRegistry` lays out the rest with `PARAM_STRIDE = 9` slots per
 parameter:
 
 | Slot | Template |
@@ -1899,13 +1901,12 @@ parameter:
 | 3 | `POINTEE_ANY` |
 | 4 | `POINTEE_NONNULL` |
 | 5 | `POINTEE_NULL` |
-| 6 | `PARAM_CELL` |
-| 7 | `ELEMENT_OF` |
-| 8 | `ALIAS_OF_POINTER` |
-| 9 | `WHOLE_ARRAY` |
+| 6 | `ELEMENT_OF` |
+| 7 | `ALIAS_OF_POINTER` |
+| 8 | `WHOLE_ARRAY` |
 
 `paramBase = 7`; then `globalBase`, `localBase`,
-`localElementBase`, `globalCellBase`, and `templateCount` follow in that order.
+`localElementBase`, and `templateCount` follow in that order.
 Helpers decode a template back to a parameter index, constraint
 (`ANY`/`NONNULL`/`NULL`), global index, or local variable ID.
 `newSet` allocates `words = max(1, ceil(templateCount / 64))` longs; all set
@@ -1928,8 +1929,8 @@ function begin/end, block enter/leave, variable/assignment/expression
 transfer, return/fallthrough collection, guard feasibility/refinement,
 snapshot/restore/merge, jump liveness, and suppression. `beginFunction`
 forwards the dense function ID to the active domain; each state then calls
-`setFunction(functionId)` to select the current function's active pointer,
-variable-word, and assignment-site layout before clearing state.
+`setFunction(functionId)` to select the current function's active pointer and
+variable-word layout before clearing state.
 
 `MemoryDataflowDriver.DEBUG` is a source constant (default `false`). Flip it to
 `true` to print one `[memory-debug]` line per domain pass with function count,
@@ -1944,7 +1945,7 @@ one `memory.snapshot_limit` compiler error at the function declaration, sets a
 driver stop flag, and does not build a summary for that function. The checker
 then returns the current `PassResult`; `Main` aborts normally. The message names
 the function, checker, required snapshot slots, the function's active
-assignment-site/pointer counts (or array/owner counts for the dynamic checker),
+pointer counts (or array/owner counts for the dynamic checker),
 the projected total bytes, and the 1.5 GiB limit. If a row maximum belongs to a
 different function, the message also names that function and the count it owns,
 and the remedy names both the triggering function and those functions. The
@@ -2040,110 +2041,85 @@ the second emits both the existing intraprocedural deref diagnostics and
 interprocedural call-site diagnostics.
 
 **Seeds.** In the summary pass every pointer parameter receives
-`symValue = {PARAM_VALUE(i, ANY)}`, `symPointee =
-{PARAM_POINTEE_VALUE(i, ANY)}`, and `symCell = {PARAM_CELL(i)}`. A method
-`self` parameter and the args-form `main` parameter (a free function named
-`main` in the global namespace with exactly one parameter) instead start with
-`NONNULL` value, `UNKNOWN` pointee, and an empty cell set. Pointer globals are
-seeded from their global declaration: a static `GET_PTR` initializer starts
+`symValue = {PARAM_VALUE(i, ANY)}` and `symPointee =
+{PARAM_POINTEE_VALUE(i, ANY)}`. A method `self` parameter and the args-form
+`main` parameter start with `NONNULL` value and `UNKNOWN` pointee. Pointer
+globals are seeded from their declaration: a static `GET_PTR` initializer starts
 `NONNULL`, and a global without a static initializer starts `NULL`. The check
 pass uses the matching concrete state (`POINTING`/`NULL`) for such globals.
-Calls do not invalidate global pointers because globals are implicitly const
-and cannot be assigned. Pointer declarations start `symValue = {NULL}` with
-empty pointee and cell sets. The check pass seeds parameters `MAYBE_NULL`
-(self and args-form `main` `POINTING`) and declarations `NULL`, with empty cell
-targets.
+Calls do not invalidate global pointers because globals are immutable.
+Pointer declarations start `symValue = {NULL}`; the check pass seeds
+parameters `MAYBE_NULL` (self and args-form `main` `POINTING`) and
+declarations `NULL`.
 
-**Transfers.** Direct pointer assignment copies the RHS value, pointee, and cell
+**Concrete cell links.** Assigning `vp = view(p)` records that `vp` points at
+`p`'s pointer slot. `concretePointeeState` reads `p`'s null state through
+`$($(vp))`. Writable pointer-to-pointer types do not exist, so there is no
+dereference-target pointer write and no slot-write summary.
+
+**Transfers.** Direct pointer assignment copies the RHS value and pointee
 template sets (check pass: value state and concrete cell targets). Compound
-assignments are skipped. `$(c) = value` iterates the symbolic cell targets of
-`c`: a local target variable is strongly updated (RHS value, pointee `UNKNOWN`,
-empty cell set); a `PARAM_CELL(i)` target records a must/may slot write at the
-assignment site with the unioned RHS value set as its source, fixes
-`slotTargetParam` to `i` (conflicting target parameters mark it invalid), and
-also updates parameter `i`'s pointee template to the RHS value set. In the check
-pass, `$(c) = value` writes only when `c` resolves to exactly one concrete cell
-target. A dereference marks `derefMust`/`derefMay` for each value-template
-parameter in its pointer set unless that template is constrained `NONNULL`;
-pointee-template parameters mark `pointeeDerefMust`/`pointeeDerefMay`.
-`markDeref` and `markPointeeDeref` currently set both the must and may bit; the
-must/may distinction is produced by the exit intersection/union.
+assignments are skipped. A dereference marks `derefMust`/`derefMay` for each
+value-template parameter in its pointer set unless that template is constrained
+`NONNULL`; pointee-template parameters mark
+`pointeeDerefMust`/`pointeeDerefMay`. `markDeref` and `markPointeeDeref` set
+both the must and may bit; the must/may distinction is produced by the exit
+intersection/union.
 
 **Guard refinement.** A `==`/`!=` comparison against `null` (either operand
 order) is a null guard. Feasibility uses the constant value when present;
 otherwise a symbolic set may be null/non-null if it is empty or contains a
 matching template. On the null path, `UNKNOWN` becomes `NULL`, value/pointee
-templates not constrained `NONNULL` become their `NULL` variants, and
-`NULL` templates survive. On the non-null path, `UNKNOWN` becomes
-`NONNULL`, value/pointee templates not constrained `NULL` become their
-`NONNULL` variants, and `NONNULL` plus local/global-cell templates survive.
-Concrete refinement sets `NULL` or `POINTING` unless that would contradict a
-definite state.
+templates not constrained `NONNULL` become their `NULL` variants, and `NULL`
+templates survive. On the non-null path, `UNKNOWN` becomes `NONNULL`,
+value/pointee templates not constrained `NULL` become their `NONNULL` variants,
+and `NONNULL` plus local/global-cell templates survive. Concrete refinement
+sets `NULL` or `POINTING` unless that would contradict a definite state.
 
 **Summary build.** At each exit, a parameter requirement is `MUST_DEREF` when
 every exit has its must bit and `MAY_DEREF` when any exit has its may bit; the
-same rule applies to pointee requirements and slot writes. Call edges store,
-per callee parameter, the unioned argument
-value/pointee template sets and a cell target when the argument's cell set has
-exactly one template. Slot write sources are copied from the live per-site
-union rather than re-read from each exit snapshot.
+same rule applies to pointee requirements. Call edges store, per callee
+parameter, the unioned argument value and pointee template sets.
 
 **Check-pass calls.** Each call site builds a binding
-`(value, pointee, cell, rootArg)` per argument and runs the BFS. `rootArg` comes
-from the single value/pointee template in the edge set when there is exactly
-one, otherwise from the cell template. If the result contains TOP, every cell
-reachable from the actual arguments is
-havocked to `MAYBE_NULL`, pointer globals become `MAYBE_NULL`, and no new
-diagnostic is emitted. Otherwise the checker unions callee parameter
-requirements mapped back to the root argument index, applies slot writes
-(strong update for a must write; a may write only degrades a differing current
-state to `MAYBE_NULL`), and emits requirement
-diagnostics. Every call, including a TOP call, invalidates pointer globals to
-`MAYBE_NULL` and clears their cell targets.
-
-**Evaluation and dedup.** Function calls never produce pointer values, so call
-expressions evaluate `UNKNOWN` symbolically and `MAYBE_NULL` concretely.
+`(value, pointee, rootArg)` per argument and runs the BFS. `rootArg` comes from
+the single value/pointee template in the edge set when there is exactly one.
+If the result contains TOP, no new diagnostic is emitted. Otherwise the checker
+unions callee parameter requirements mapped back to the root argument index and
+emits requirement diagnostics. Function calls never produce pointer values, so
+call expressions evaluate `UNKNOWN` symbolically and `MAYBE_NULL` concretely.
 Template sets combine alternatives: any unknown or a null+non-null mix gives
 `MAYBE_NULL`; null-only gives `NULL`; non-null-only gives `POINTING`; an empty
-set gives `MAYBE_NULL`. Incompatible constraints drop the alternative
-(`NONNULL` constrained to null, or `NULL` constrained to non-null). `LOCAL` and
-`CONST` singletons evaluate `POINTING`; a global-value template also evaluates
-`POINTING`. Concrete deref diagnostics are produced only
-when the dereferenced expression is a variable, call, cast, or another deref;
-field and element dereferences are not diagnosed here. A possibly-null variable
-warns at most once per pointer variable per function; a non-variable dereference
-warns at most once per dereference site; definitely-null errors are not
-deduplicated. `checkExprInner` also recurses into every
-`SastNode.AGGREGATE_LITERAL` field value; no null-state domain value is
-created for the literal temporary itself, but dereferences, calls, and pointer
-arguments inside its field values are checked normally.
+set gives `MAYBE_NULL`. Incompatible constraints drop the alternative.
+`LOCAL` and `CONST` singletons evaluate `POINTING`; a global-value template
+also evaluates `POINTING`. Concrete deref diagnostics are produced only when
+the dereferenced expression is a variable, call, cast, or another deref; field
+and element dereferences are not diagnosed here. A possibly-null variable warns
+at most once per pointer variable per function; a non-variable dereference warns
+at most once per dereference site; definitely-null errors are not deduplicated.
+`checkExprInner` also recurses into every `SastNode.AGGREGATE_LITERAL` field
+value.
 
 #### `PointerNullAnalysisState`
 Flat state/snapshot layer for the null checker. Concrete state is
 `byte[] nullState` (one byte per pointer index) plus `long[] cellTargets`
-(`pointerCount * varWords` bitset, one level of pointer-cell targets).
-Summary state is `long[] symValue`, `symPointee`, and `symCell`
+(`pointerCount * varWords` bitset, one level of pointer-cell targets). Summary
+state is `long[] symValue` and `symPointee`
 (`pointerCount * templateWords` each). Requirement/event state is
 `derefMust`/`derefMay` and `pointeeDerefMust`/`pointeeDerefMay` (parameter
-bitsets), `slotMust`/`slotMay` (site bitsets), `slotSource`
-(`siteCount * templateWords`), and `slotTargetParam` (one parameter index per
-site, or `-1`/invalid). The live arrays stay globally indexed; snapshots store
-only the current function's active pointers, active variable words, and active
-assignment sites. `setFunction` selects those lists and builds the active
-assignment-word index used by `slotMustAt`/`slotMayAt`. The arena is allocated
-once at the exact `maxSnapshotDemand` capacity with widths
-`maxActivePointerCount`, `maxActiveVariableWordCount`, and
-`maxActiveAssignmentSiteCount`; `ensureCapacity` grows exactly to the required
+bitsets). The live arrays stay globally indexed; snapshots store only the
+current function's active pointers and active variable words. `setFunction`
+selects those lists. The arena is allocated once at the exact
+`maxSnapshotDemand` capacity with widths `maxActivePointerCount` and
+`maxActiveVariableWordCount`; `ensureCapacity` grows exactly to the required
 capacity only if a path exceeds the estimate, and throws
 `SnapshotLimitExceeded` if the required slot would push the arena over
-`MAX_SNAPSHOT_ARENA_BYTES`. `reset` fills active null state
-with `MAYBE_NULL`, clears active cell targets and symbolic bitsets, clears
-`slotTargetParam` for active assignment sites, and resets the snapshot count;
-other functions' entries are never read. `markDeref`/`markPointeeDeref` set both
-the must and may bit. Branch merge keeps equal null states, turns differing
-states into `MAYBE_NULL`, unions cell targets and symbolic bitsets, intersects
-must-bitsets, and unions may-bitsets (`slotSource` is unioned). `singleCellTarget`
-returns `-1` unless exactly one variable ID is present.
+`MAX_SNAPSHOT_ARENA_BYTES`. `reset` fills active null state with `MAYBE_NULL`
+and clears active cell targets and symbolic bitsets. Branch merge keeps equal
+null states, turns differing states into `MAYBE_NULL`, unions cell targets and
+symbolic bitsets, intersects must-bitsets, and unions may-bitsets.
+`singleCellTarget` returns `-1` unless exactly one variable ID is present.
+BFS bindings use stride 3: value, pointee, root argument.
 
 #### `DanglingPointerChecker`
 Single-pass, intraprocedural dangling-pointer and frame-lifetime checker, run
@@ -2154,15 +2130,15 @@ frame/global origins, a definite-non-null flag, and per-path frame liveness
 (`mustDead`/`mayDead`).
 
 **Seeds.** Ordinary pointer parameters and pointer globals start `UNKNOWN`;
-an operator method's second parameter (`other`) starts `FRAME(parameterVariable)`.
-Pointer declarations start `EMPTY`. Calls do not havoc global pointers because
-global slots are immutable.
+an operator method's second parameter (`other`) starts
+`FRAME(parameterVariable)`. Pointer declarations start `EMPTY`. Calls do not
+havoc global pointers because global slots are immutable.
 
 **Stores.** `checkAssign` handles only non-compound assignments whose target
-type is a pointer, after checking both target and value expressions. A direct
-variable target is strongly updated to the RHS origin. A dereference target is
-strongly updated only when `valueOrigins(targetPointer)` resolves to exactly
-one tracked pointer cell; otherwise no tracked cell changes.
+type is a pointer, after checking both target and value expressions. Only a
+direct variable target is strongly updated to the RHS origin. Writable
+pointer-to-pointer types do not exist, so `$(c) = value` can never write a
+pointer into pointer storage and needs no store handling.
 
 **Liveness.** Declaring a local marks it alive. Leaving a block normally marks
 its direct locals dead; a terminated block (`return`/`break`/`continue`) does
@@ -2177,12 +2153,6 @@ deduplicated per dereference site. Passing a pointer argument to a function
 performs the same check with the `Cannot use pointer ...` wording, deduplicated
 per call site; parameters stay alive for the whole function.
 
-**Address-taken state.** A `ptr`/`mview`/`view`
-whose result permission is not `READ_ONLY` marks every pointer variable found in
-the target storage's frame origins as address-taken for the current function.
-Any call havocs those variables to `UNKNOWN`, along with pointer cells
-reachable from the actual arguments.
-
 **Returns.** `onReturn` and `onFallthrough` are no-ops: functions cannot return
 pointers, so there is no return-origin diagnosis to perform.
 
@@ -2193,9 +2163,8 @@ when it is definitely null. The null branch stores `EMPTY` when the current
 origin is not non-null, and the non-null branch stores the same origins with
 the non-null flag set unless the origin is definitely null.
 
-**Calls.** Each argument is first checked for pointer use-after-scope, then the
-call applies the address-taken/cell invalidation above. Call expressions carry
-no origin and evaluate to `UNKNOWN`.
+**Calls.** Each argument is first checked for pointer use-after-scope. Call
+expressions carry no origin and evaluate to `UNKNOWN`.
 
 **Origin helpers.** `storageOrigins` maps a variable to `FRAME` or `GLOBAL`,
 `$(p)` to `valueOrigins(p)`, member/index access to the base storage, and a
@@ -2204,10 +2173,11 @@ target storage plus non-null, variables to their origin state, `$(p)` to the
 union of tracked pointer-cell states, casts to the operand, and calls to
 `UNKNOWN`. `readPointerCells` includes `UNKNOWN` when the cell
 origin is unknown and otherwise unions the origins of all tracked pointer
-variables named by the cell bitset.
+variables named by the cell bitset, so a read through `view<ptr<T>>` still
+resolves to the underlying pointer variable.
 
 `checkExprInner` recurses into every `SastNode.AGGREGATE_LITERAL` field
-value, so dereferences, calls, address-taking, and pointer uses inside literal
+value, so dereferences, calls, and pointer uses inside literal
 fields get the normal liveness treatment. The literal temporary
 itself has no pointer-origin state.
 
@@ -2216,37 +2186,26 @@ Flat origin/liveness/snapshot layer for the dangling checker. `DanglingOrigin`
 holds frame/global `long[]` bitsets plus `unknown` and `nonNull` flags.
 `FLAG_UNKNOWN = 1` and `FLAG_NONNULL = 2` are stored in `originFlags`.
 Concrete state is `frameBits`, `globalBits`, `originFlags`, `mustDead`, and
-`mayDead`; summary state is `symValue`, `symPointee`, and `symCell` template
-bitsets plus capture must/may/source site bitsets. Capture sink descriptors
-(kind/parameter/global/field path) are stored per site and are not snapshotted
-because they are syntactic. The intraprocedural pass never reads the symbolic
-or capture rows.
-
-Block-local lists come from the context and are stacked by block depth.
-`enterBlock` stores the block's direct local IDs; `leaveBlock` marks those
-locals dead only when the block did not terminate, then clears the slot.
+`mayDead`. Block-local lists come from the context and are stacked by block
+depth. `enterBlock` stores the block's direct local IDs; `leaveBlock` marks
+those locals dead only when the block did not terminate, then clears the slot.
 `markLocalsDeadForJump` writes dead bits directly into a snapshot rather than
 live state. `markAlive` clears both dead bits; `markDead` sets both. Branch
 merge unions frame/global bits, ORs `unknown`, ANDs `nonNull`, intersects
-`mustDead`, unions `mayDead`, intersects capture-must, and unions capture-may
-and capture-source. The live arrays stay globally indexed; snapshots store only
-the current function's active pointers, active variable words, and active
-assignment sites, using the same exact-capacity arena as the null checker
-(`maxSnapshotDemand` × the maximum active widths). `setFunction` selects the
-active lists and the word-index maps used by `captureMustAt`/`captureMayAt` and
-`markLocalsDeadForJump`; `ensureCapacity` grows exactly to the required capacity
-only if a path exceeds the estimate, and throws `SnapshotLimitExceeded` when the
-next slot would exceed `MAX_SNAPSHOT_ARENA_BYTES`. Capture sink descriptors are
-syntactic and are cleared for active assignment sites, not snapshotted.
+`mustDead`, and unions `mayDead`. The live arrays stay globally indexed;
+snapshots store only the current function's active pointers and active variable
+words, using an exact-capacity arena (`maxSnapshotDemand` × the maximum active
+widths). `setFunction` selects the active lists; `ensureCapacity` grows exactly
+to the required capacity only if a path exceeds the estimate, and throws
+`SnapshotLimitExceeded` when the next slot would exceed
+`MAX_SNAPSHOT_ARENA_BYTES`.
 
 `DanglingOrigin.EMPTY` (no origins, not unknown, not non-null) means definitely
 null; `UNKNOWN` (no bits, unknown) means caller-owned/untracked. `frame(id)` /
 `local(id)` and `global(id)` produce non-null single-origin values. `union`
 unions both bitsets, ORs `unknown`, and ANDs `nonNull`. `definitelyNull` is
-`!nonNull && !unknown && no frame && no global`; `definiteDangle` is
-`hasFrame && !unknown && !hasGlobal && nonNull`. `hasDefiniteDead` /
+`!nonNull && !unknown && no frame && no global`. `hasDefiniteDead` /
 `hasPossibleDead` test the frame bits against `mustDead` / `mayDead`.
-`withoutFrame` is currently unused.
 
 #### `DynamicArrayMemoryChecker`
 Two-phase, summary-aware dynamic-array lifecycle and buffer-invalidation
@@ -3369,7 +3328,8 @@ in §3.5.
 MUTABLE `mview<T>`, READ_ONLY `view<T>`). Permissions are enforced by the
 checkers and are not represented in the C++ type. `PointerPermissions` is the
 single implementation home: `regionPermission` (the region rule),
-`isPermissionDowngrade`, `isStaticArrayViewDecay`, `isPointerConversion`, and
+`isPermissionDowngrade`, `isStaticArrayViewDecay`, `isPointerConversion`,
+`containsWritablePointerStack` (only `view` may stack over a pointer), and
 `creationIntrinsic`; `ExpressionChecker`, `StatementChecker`,
 `ArrayIntrinsicChecker`, `TypeChecker`, `OverloadResolution`, and
 `PointerPermissionChecker` share it. The user-facing rules are in
@@ -3397,7 +3357,9 @@ its own rights.
 
 **Nested propagation.** Permissions propagate through value types and stop at
 pointer boundaries: `view<[[T]]>` locks every array level, while
-`view<[mview<[T]>]>` locks only the stored mview slots. Owning `ptr<T>` cannot
+`view<[mview<[T]>]>` locks only the stored mview slots. Only `view<T>` may
+point at another pointer, recursively; `ptr<ptr<T>>`, `ptr<view<T>>`, and
+`mview<mview<T>>` are rejected in every type position. Owning `ptr<T>` cannot
 be stored in an array, struct, tuple, or pointer referent at all (§4.29).
 Lifecycle intrinsics
 need an OWNER region at every level, so `mview` never grants `init`/`resize`/
@@ -3953,10 +3915,10 @@ All passes share one snapshot arena per checker state. At `beginFunction` the
 state selects the function's active layout; the pass builds its per-function
 summary into `summaries[functionId]`, then the next function reuses the same
 arena. The arena is allocated once at the exact `maxSnapshotDemand` capacity and
-sized by the maximum active pointer/variable-word/assignment-site (and, for the
-dynamic checker, array/owner) widths across all functions. A snapshot therefore
-contains only the current function's useful state: globals, parameters, locals,
-and assignment sites; other functions' sites and pointers are never copied. If
+sized by the maximum active pointer/variable-word (and, for the dynamic
+checker, array/owner) widths across all functions. A snapshot therefore
+contains only the current function's useful state: globals, parameters, and
+locals; other functions' pointers are never copied. If
 the estimate is exceeded, capacity grows exactly to the required slot count as a
 correctness fallback. A hard `MAX_SNAPSHOT_ARENA_BYTES` (1.5 GiB) budget is
 enforced before every growth; exceeding it reports a compiler error at the
@@ -4184,8 +4146,9 @@ records how the compiler represents and checks them.
 
 **Representation.** `const` is a compiler-only storage modifier on locals,
 parameters, and globals. Source globals are registered with `isConst = true`
-whether or not the keyword was written; the keyword is optional and
-redundant there. `AstNode.isConst` is populated by `FrankoASTVisitor`;
+and `explicitConst` records whether the declaration wrote the keyword;
+`DeclarationChecker` rejects a source global whose `explicitConst` is false.
+`AstNode.isConst` is populated by `FrankoASTVisitor`;
 `Symbol.isConst` is populated by `SemanticAnalyzer` and
 `DeclarationSelector`. The flag is not part of `SastType`, signature keys,
 mangling, `#what_type`, or generated C++. `ASTSerializer`/`SastSerializer`
@@ -4227,22 +4190,22 @@ templates are unchanged.
 Franko forbids pointers in aggregate storage and as return values. The check is
 implemented in `TypeChecker.containsPointerInAggregateStorage` and
 `TypeChecker.ensureNoPointerInAggregateStorage`, plus
-`TypeChecker.isWritablePointerToPointer`, `isAssignableType`,
+`PointerPermissions.containsWritablePointerStack`, `isAssignableType`,
 `isPassableByValueType`, and `isReturnableByValueType`.
 
 The aggregate walk descends through array element types, struct fields, and
 tuple elements, treating any pointer type as a hit and stopping at pointer
 boundaries for referent inspection. It therefore rejects pointers in struct
 fields, static and dynamic array elements, tuple elements, nested aggregates,
-and aggregates that are pointer referents; pointer-to-pointer stacks remain
-legal. `DeclarationChecker.checkDeclaredType` validates declarations with a
+and aggregates that are pointer referents; read-only view stacks remain
+legal, while writable stacks are rejected by `ensureNoWritablePointerStack`. `DeclarationChecker.checkDeclaredType` validates declarations with a
 pointers-allowed context (top-level pointers allowed, members not), and
 `validateStructType` checks each member with pointers disallowed. Tuple types
 are validated at their real declaration and use sites. `ExpressionChecker`
 validates cast targets the same way, allowing `view<ptr<T>>` stacks while
 rejecting `view<[ptr<T>]>` and tuple aggregate targets. `FunctionChecker`
-rejects pointer return types, rejects writable pointer-to-pointer parameters,
-and enforces passable-by-value parameters and returnable-by-value returns.
+rejects pointer return types, and enforces passable-by-value parameters and
+returnable-by-value returns.
 `ModuleValidator` adds an FFI-specific check for descriptor-listed functions
 that return pointers. The diagnostic directs callers to pool indices,
 dynamic arrays, and out-parameters that point at non-pointer storage.
@@ -4358,14 +4321,16 @@ language_tests/success/global_aggregate_literal/
 language_tests/failure/aggregate_literals/
 ```
 
-Immutable-global fixtures:
+Explicit-const global fixtures:
 
 ```text
-language_tests/success/global_implicit_const/
+language_tests/success/global_const/
 language_tests/success/global_static_init/
 language_tests/success/global_zero_init/
 language_tests/failure/global_immutable/
 language_tests/failure/global_scope/
+language_tests/failure/declarations/global_missing_const.fr
+language_tests/failure/declarations/global_missing_const_namespace.fr
 ```
 
 Empty string/array literal fixture:
@@ -4418,10 +4383,12 @@ Pointer return fixtures:
 language_tests/failure/pointer_returns/
 ```
 
-Pointer out-parameter fixtures:
+Pointer-stack fixtures:
 
 ```text
-language_tests/failure/pointer_out_params/
+language_tests/failure/pointer_stacks/
+language_tests/success/pointer_nesting_allowed/
+language_tests/success/pointer_stack_global/
 ```
 
 Pointer global fixtures:
@@ -4568,7 +4535,8 @@ language_tests/failure/compile_time_if/warning_value_context.fr
 | Change generic template identity or overload groups | `GenericsResolver` signature canonicalizers/candidate filtering + `AstNode.genericGroup` + `Symbol.genericGroup`/`SymbolTable` + §4.31 |
 | Change `GEN_` generic mangling | `GenericsResolver.genericArgsKey`/`instantiate` + `Symbol.mangledName` + `StructSymbol.genericHash`/`Cpp14Codegen.emittedStructTypeName` + §4.3 |
 | Add a type rule shared by checks | `TypeChecker` |
-| Change the pointer-embedding ban | `TypeChecker.containsOwnedPointer`/`isForbiddenOwnedPointerNesting` + `DeclarationChecker.checkDeclaredType`/`validateStructType` + §4.29 |
+| Change the pointer-embedding ban | `TypeChecker.containsPointerInAggregateStorage`/`ensureNoPointerInAggregateStorage` + `DeclarationChecker.checkDeclaredType`/`validateStructType` + §4.29 |
+| Change the writable pointer-stack ban | `PointerPermissions.containsWritablePointerStack` + `TypeChecker.ensureNoWritablePointerStack` + `DeclarationChecker.checkDeclaredType`/`ExpressionChecker.visitCast`/`CompileTimeIntrinsics.resolveTypeOrValueArgument`/`CompileTimeIntrinsicCore.rawTypeKey` + §4.9 |
 | Add a language-level legality error | the relevant checker under `LegalityChecker` |
 | Track new dataflow facts | `PointerNullStateChecker`/`DanglingPointerChecker`/`DynamicArrayMemoryChecker` (or a new standalone checker invoked from `Main`) |
 | Add or change a guard fact | `MemoryGuardFacts` + the domain `guardCaseFeasible`/`applyGuardCase` hooks + `MemoryDataflowDriver` case analysis |
@@ -4589,7 +4557,7 @@ language_tests/failure/compile_time_if/warning_value_context.fr
 | Change frame liveness | `DanglingPointerState` + `DanglingPointerChecker` (§3.3) |
 | Change dense IDs / call graph / block locals | `MemoryAnalysisContext` + `MemoryCallGraph` |
 | Change the shared branch/loop traversal | `MemoryDataflowDriver` |
-| Change global variable rules | `SemanticAnalyzer` (implicit const + `canonicalizeGlobalInitializer`/`completeAggregateFields`) + `DeclarationSelector` + `Desugarer` + `DeclarationChecker` + `StatementChecker`/`ExpressionChecker` diagnostics + `Cpp14Codegen.emitVarDecl`/`Cpp14ExpressionEmitter.emitStaticInitializer` + §4.26/§4.28 |
+| Change global variable rules | `SemanticAnalyzer` (implicit const + `explicitConst` + `canonicalizeGlobalInitializer`/`completeAggregateFields`) + `DeclarationSelector` + `Desugarer` + `DeclarationChecker` + `StatementChecker`/`ExpressionChecker` diagnostics + `Cpp14Codegen.emitVarDecl`/`Cpp14ExpressionEmitter.emitStaticInitializer` + §4.26/§4.28 |
 | Change stdio or os standard-stream policy | `import/franko/stdio.fr`/`stdio.module.json`/`stdio.ffi.cpp` + `import/franko/os.fr`/`os.module.json`/`os.ffi.cpp` + `FfiHandler` verification + library docs |
 | Add or change named/optional arguments | `Franko.g4` (`parameterDefault`/`argument`) + `FrankoASTVisitor` + `AstNode` (`defaultValue`/`argumentNames`) + `ASTSerializer` + `AstRewriter` + `Desugarer` + `GenericsResolver` + `Symbol.parameterDefault` + `SemanticAnalyzer.resolveParameterDefaults`/`canonicalizeStaticDefault` + §4.32 |
 | Change argument binding or the no-default preference | `OverloadResolution.bindArguments`/`describeBindingProblem`/`preferFewestDefaultFills` + `SymbolTable` resolution + `CallArg.name` |

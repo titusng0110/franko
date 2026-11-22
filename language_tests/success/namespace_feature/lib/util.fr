@@ -17,7 +17,7 @@ namespace util {
         int32 y = 2
     }
 
-    int32 offset = 100
+    const int32 offset = 100
 
     func double_it(int32 v) -> int32 {
         // Unqualified: resolves to util::offset and util::double_it.

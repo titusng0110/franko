@@ -5,14 +5,7 @@ final class DanglingPointerState {
     static final int FLAG_UNKNOWN = 1;
     static final int FLAG_NONNULL = 2;
 
-    static final int BINDING_STRIDE = 4;
-    static final int BINDING_VALUE = 0;
-    static final int BINDING_POINTEE = 1;
-    static final int BINDING_ROOT_ARG = 2;
-    static final int BINDING_CELL = 3;
-
     final MemoryAnalysisContext context;
-    final MemoryTemplateRegistry templates;
 
     final int pointerCount;
     final int[] pointerVariableIds;
@@ -20,9 +13,6 @@ final class DanglingPointerState {
 
     final int variableCount;
     final int varWords;
-    final int siteCount;
-    final int siteWords;
-    final int templateWords;
 
     long[] frameBits;
     long[] globalBits;
@@ -30,28 +20,11 @@ final class DanglingPointerState {
     long[] mustDead;
     long[] mayDead;
 
-    long[] symValue;
-    long[] symPointee;
-    long[] symCell;
-    long[] captureMust;
-    long[] captureMay;
-    long[] captureSource;
-    int[] captureSinkKind;
-    int[] captureSinkParam;
-    int[] captureSinkGlobal;
-    String[] captureFieldPath;
-
     private long[] frameSnapshots = new long[0];
     private long[] globalSnapshots = new long[0];
     private byte[] flagSnapshots = new byte[0];
     private long[] mustDeadSnapshots = new long[0];
     private long[] mayDeadSnapshots = new long[0];
-    private long[] symValueSnapshots = new long[0];
-    private long[] symPointeeSnapshots = new long[0];
-    private long[] symCellSnapshots = new long[0];
-    private long[] captureMustSnapshots = new long[0];
-    private long[] captureMaySnapshots = new long[0];
-    private long[] captureSourceSnapshots = new long[0];
 
     int capacity;
     int snapshotCount;
@@ -60,15 +33,10 @@ final class DanglingPointerState {
 
     private int[] activePointerIndices = new int[0];
     private int[] activeVariableWordIds = new int[0];
-    private int[] activeAssignmentSiteIds = new int[0];
-    private int[] activeAssignmentSiteWordIds = new int[0];
     private int[] activeVariableWordIndexByWord = new int[0];
-    private int[] activeAssignmentSiteWordIndexByWord = new int[0];
 
     private int activePointerCount;
     private int activeVariableWordCount;
-    private int activeAssignmentSiteCount;
-    private int activeAssignmentSiteWordCount;
     private int currentFunctionId = -1;
 
     private int[][] blockLocals = new int[32][];
@@ -76,28 +44,17 @@ final class DanglingPointerState {
 
     DanglingPointerState(MemoryAnalysisContext context) {
         this.context = context;
-        this.templates = context.templates;
         this.pointerCount = context.pointerVariableCount;
         this.pointerVariableIds = context.pointerVariableIds;
         this.pointerIndexByVariable = context.pointerIndexByVariable;
         this.variableCount = context.variables.length;
         this.varWords = Math.max(1, (variableCount + 63) >>> 6);
-        this.siteCount = context.siteCount;
-        this.siteWords = Math.max(1, (siteCount + 63) >>> 6);
-        this.templateWords = templates.words;
         this.snapshotRowBytes =
                 16L
                         * context.maxActivePointerCount
                         * context.maxActiveVariableWordCount
                 + context.maxActivePointerCount
-                + 16L * context.maxActiveVariableWordCount
-                + 24L
-                        * context.maxActivePointerCount
-                        * templateWords
-                + 16L * context.maxActiveAssignmentSiteWordCount
-                + 8L
-                        * context.maxActiveAssignmentSiteCount
-                        * templateWords;
+                + 16L * context.maxActiveVariableWordCount;
         this.snapshotLimitSlots = snapshotLimitSlots(snapshotRowBytes);
 
         frameBits = new long[pointerCount * varWords];
@@ -105,19 +62,6 @@ final class DanglingPointerState {
         originFlags = new byte[pointerCount];
         mustDead = new long[varWords];
         mayDead = new long[varWords];
-        symValue = new long[pointerCount * templateWords];
-        symPointee = new long[pointerCount * templateWords];
-        symCell = new long[pointerCount * templateWords];
-        captureMust = new long[siteWords];
-        captureMay = new long[siteWords];
-        captureSource = new long[siteCount * templateWords];
-        captureSinkKind = new int[siteCount];
-        captureSinkParam = new int[siteCount];
-        captureSinkGlobal = new int[siteCount];
-        captureFieldPath = new String[siteCount];
-        Arrays.fill(captureSinkKind, -1);
-        Arrays.fill(captureSinkParam, -1);
-        Arrays.fill(captureSinkGlobal, -1);
 
         allocateSnapshots(Math.min(
                 Math.max(1, context.maxSnapshotDemand),
@@ -140,9 +84,9 @@ final class DanglingPointerState {
     }
 
     private String snapshotComplexity() {
-        return count(activeAssignmentSiteCount, "assignment site")
+        return count(activePointerCount, "active pointer")
                 + " and "
-                + count(activePointerCount, "active pointer");
+                + count(activeVariableWordCount, "variable word");
     }
 
     private static String count(int value, String noun) {
@@ -155,12 +99,6 @@ final class DanglingPointerState {
 
         appendOwner(
                 result,
-                "assignment site",
-                context.maxActiveAssignmentSiteCount,
-                context.maxActiveAssignmentSiteFunctionId
-        );
-        appendOwner(
-                result,
                 "active pointer",
                 context.maxActivePointerCount,
                 context.maxActivePointerFunctionId
@@ -170,12 +108,6 @@ final class DanglingPointerState {
                 "variable word",
                 context.maxActiveVariableWordCount,
                 context.maxActiveVariableWordFunctionId
-        );
-        appendOwner(
-                result,
-                "assignment-site word",
-                context.maxActiveAssignmentSiteWordCount,
-                context.maxActiveAssignmentSiteWordFunctionId
         );
 
         return result.toString();
@@ -215,13 +147,8 @@ final class DanglingPointerState {
         currentFunctionId = functionId;
         activePointerIndices = context.functionPointerIndices[functionId];
         activeVariableWordIds = context.functionVariableWordIds[functionId];
-        activeAssignmentSiteIds = context.functionAssignmentSiteIds[functionId];
-        activeAssignmentSiteWordIds =
-                context.functionAssignmentSiteWordIds[functionId];
         activePointerCount = activePointerIndices.length;
         activeVariableWordCount = activeVariableWordIds.length;
-        activeAssignmentSiteCount = activeAssignmentSiteIds.length;
-        activeAssignmentSiteWordCount = activeAssignmentSiteWordIds.length;
 
         if (activeVariableWordIndexByWord.length != varWords) {
             activeVariableWordIndexByWord = new int[varWords];
@@ -232,26 +159,6 @@ final class DanglingPointerState {
         for (int i = 0; i < activeVariableWordIds.length; i++) {
             activeVariableWordIndexByWord[activeVariableWordIds[i]] = i;
         }
-
-        if (activeAssignmentSiteWordIndexByWord.length != siteWords) {
-            activeAssignmentSiteWordIndexByWord = new int[siteWords];
-        }
-
-        Arrays.fill(activeAssignmentSiteWordIndexByWord, -1);
-
-        for (int i = 0; i < activeAssignmentSiteWordIds.length; i++) {
-            activeAssignmentSiteWordIndexByWord[
-                    activeAssignmentSiteWordIds[i]
-            ] = i;
-        }
-    }
-
-    int activeAssignmentSiteCount() {
-        return activeAssignmentSiteCount;
-    }
-
-    int activeAssignmentSiteId(int index) {
-        return activeAssignmentSiteIds[index];
     }
 
     void reset() {
@@ -269,48 +176,11 @@ final class DanglingPointerState {
                     0L
             );
             originFlags[pointer] = 0;
-
-            Arrays.fill(
-                    symValue,
-                    pointer * templateWords,
-                    pointer * templateWords + templateWords,
-                    0L
-            );
-            Arrays.fill(
-                    symPointee,
-                    pointer * templateWords,
-                    pointer * templateWords + templateWords,
-                    0L
-            );
-            Arrays.fill(
-                    symCell,
-                    pointer * templateWords,
-                    pointer * templateWords + templateWords,
-                    0L
-            );
         }
 
         for (int word : activeVariableWordIds) {
             mustDead[word] = 0L;
             mayDead[word] = 0L;
-        }
-
-        for (int word : activeAssignmentSiteWordIds) {
-            captureMust[word] = 0L;
-            captureMay[word] = 0L;
-        }
-
-        for (int site : activeAssignmentSiteIds) {
-            Arrays.fill(
-                    captureSource,
-                    site * templateWords,
-                    site * templateWords + templateWords,
-                    0L
-            );
-            captureSinkKind[site] = -1;
-            captureSinkParam[site] = -1;
-            captureSinkGlobal[site] = -1;
-            captureFieldPath[site] = null;
         }
 
         snapshotCount = 0;
@@ -335,10 +205,6 @@ final class DanglingPointerState {
         return pointerIndexByVariable[variableId];
     }
 
-    int variableIdOf(int pointerIndex) {
-        return pointerVariableIds[pointerIndex];
-    }
-
     void clearPointer(int pointerIndex) {
         int offset = pointerIndex * varWords;
         Arrays.fill(frameBits, offset, offset + varWords, 0L);
@@ -353,14 +219,6 @@ final class DanglingPointerState {
         originFlags[pointerIndex] = origin.flags();
     }
 
-    void copyPointer(int target, int source) {
-        int targetOffset = target * varWords;
-        int sourceOffset = source * varWords;
-        System.arraycopy(frameBits, sourceOffset, frameBits, targetOffset, varWords);
-        System.arraycopy(globalBits, sourceOffset, globalBits, targetOffset, varWords);
-        originFlags[target] = originFlags[source];
-    }
-
     DanglingOrigin pointerOrigin(int pointerIndex) {
         int offset = pointerIndex * varWords;
         long[] frame = Arrays.copyOfRange(frameBits, offset, offset + varWords);
@@ -373,78 +231,8 @@ final class DanglingPointerState {
         );
     }
 
-    void setSymValue(int pointerIndex, long[] set) {
-        System.arraycopy(
-                set,
-                0,
-                symValue,
-                pointerIndex * templateWords,
-                templateWords
-        );
-    }
-
-    void setSymPointee(int pointerIndex, long[] set) {
-        System.arraycopy(
-                set,
-                0,
-                symPointee,
-                pointerIndex * templateWords,
-                templateWords
-        );
-    }
-
-    long[] symValueOf(int pointerIndex) {
-        int offset = pointerIndex * templateWords;
-        return Arrays.copyOfRange(symValue, offset, offset + templateWords);
-    }
-
-    long[] symPointeeOf(int pointerIndex) {
-        int offset = pointerIndex * templateWords;
-        return Arrays.copyOfRange(symPointee, offset, offset + templateWords);
-    }
-
-    void setSymCell(int pointerIndex, long[] set) {
-        System.arraycopy(
-                set,
-                0,
-                symCell,
-                pointerIndex * templateWords,
-                templateWords
-        );
-    }
-
-    long[] symCellOf(int pointerIndex) {
-        int offset = pointerIndex * templateWords;
-        return Arrays.copyOfRange(symCell, offset, offset + templateWords);
-    }
-
-    boolean captureMustAt(int slot, int site) {
-        int word = site >>> 6;
-        int localWord = activeAssignmentSiteWordIndexByWord[word];
-
-        if (localWord < 0) {
-            return false;
-        }
-
-        return (captureMustSnapshots[
-                slot * activeAssignmentSiteWordCount + localWord
-        ] & (1L << (site & 63))) != 0L;
-    }
-
-    boolean captureMayAt(int slot, int site) {
-        int word = site >>> 6;
-        int localWord = activeAssignmentSiteWordIndexByWord[word];
-
-        if (localWord < 0) {
-            return false;
-        }
-
-        return (captureMaySnapshots[
-                slot * activeAssignmentSiteWordCount + localWord
-        ] & (1L << (site & 63))) != 0L;
-    }
-
-    boolean mustDead(int variableId) {        return variableId >= 0
+    boolean mustDead(int variableId) {
+        return variableId >= 0
                 && (mustDead[variableId >>> 6] & (1L << (variableId & 63))) != 0L;
     }
 
@@ -528,11 +316,6 @@ final class DanglingPointerState {
                 * activePointerCount
                 * activeVariableWordCount;
         int variableWordBase = slot * activeVariableWordCount;
-        int symbolBase = slot * activePointerCount * templateWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -547,53 +330,12 @@ final class DanglingPointerState {
                 frameSnapshots[snapshotOffset] = frameBits[stateOffset];
                 globalSnapshots[snapshotOffset] = globalBits[stateOffset];
             }
-
-            int symbolOffset = symbolBase + i * templateWords;
-            int stateOffset = pointer * templateWords;
-            System.arraycopy(
-                    symValue,
-                    stateOffset,
-                    symValueSnapshots,
-                    symbolOffset,
-                    templateWords
-            );
-            System.arraycopy(
-                    symPointee,
-                    stateOffset,
-                    symPointeeSnapshots,
-                    symbolOffset,
-                    templateWords
-            );
-            System.arraycopy(
-                    symCell,
-                    stateOffset,
-                    symCellSnapshots,
-                    symbolOffset,
-                    templateWords
-            );
         }
 
         for (int i = 0; i < activeVariableWordCount; i++) {
             int word = activeVariableWordIds[i];
             mustDeadSnapshots[variableWordBase + i] = mustDead[word];
             mayDeadSnapshots[variableWordBase + i] = mayDead[word];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            captureMustSnapshots[siteWordBase + i] = captureMust[word];
-            captureMaySnapshots[siteWordBase + i] = captureMay[word];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            System.arraycopy(
-                    captureSource,
-                    site * templateWords,
-                    captureSourceSnapshots,
-                    sourceBase + i * templateWords,
-                    templateWords
-            );
         }
 
         return slot;
@@ -609,11 +351,6 @@ final class DanglingPointerState {
                 * activePointerCount
                 * activeVariableWordCount;
         int variableWordBase = slot * activeVariableWordCount;
-        int symbolBase = slot * activePointerCount * templateWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -628,53 +365,12 @@ final class DanglingPointerState {
                 frameBits[stateOffset] = frameSnapshots[snapshotOffset];
                 globalBits[stateOffset] = globalSnapshots[snapshotOffset];
             }
-
-            int symbolOffset = symbolBase + i * templateWords;
-            int stateOffset = pointer * templateWords;
-            System.arraycopy(
-                    symValueSnapshots,
-                    symbolOffset,
-                    symValue,
-                    stateOffset,
-                    templateWords
-            );
-            System.arraycopy(
-                    symPointeeSnapshots,
-                    symbolOffset,
-                    symPointee,
-                    stateOffset,
-                    templateWords
-            );
-            System.arraycopy(
-                    symCellSnapshots,
-                    symbolOffset,
-                    symCell,
-                    stateOffset,
-                    templateWords
-            );
         }
 
         for (int i = 0; i < activeVariableWordCount; i++) {
             int word = activeVariableWordIds[i];
             mustDead[word] = mustDeadSnapshots[variableWordBase + i];
             mayDead[word] = mayDeadSnapshots[variableWordBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            captureMust[word] = captureMustSnapshots[siteWordBase + i];
-            captureMay[word] = captureMaySnapshots[siteWordBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            System.arraycopy(
-                    captureSourceSnapshots,
-                    sourceBase + i * templateWords,
-                    captureSource,
-                    site * templateWords,
-                    templateWords
-            );
         }
     }
 
@@ -720,32 +416,6 @@ final class DanglingPointerState {
         mayDeadSnapshots = grow(
                 mayDeadSnapshots,
                 newCapacity * context.maxActiveVariableWordCount
-        );
-        symValueSnapshots = grow(
-                symValueSnapshots,
-                newCapacity * context.maxActivePointerCount * templateWords
-        );
-        symPointeeSnapshots = grow(
-                symPointeeSnapshots,
-                newCapacity * context.maxActivePointerCount * templateWords
-        );
-        symCellSnapshots = grow(
-                symCellSnapshots,
-                newCapacity * context.maxActivePointerCount * templateWords
-        );
-        captureMustSnapshots = grow(
-                captureMustSnapshots,
-                newCapacity * context.maxActiveAssignmentSiteWordCount
-        );
-        captureMaySnapshots = grow(
-                captureMaySnapshots,
-                newCapacity * context.maxActiveAssignmentSiteWordCount
-        );
-        captureSourceSnapshots = grow(
-                captureSourceSnapshots,
-                newCapacity
-                        * context.maxActiveAssignmentSiteCount
-                        * templateWords
         );
 
         capacity = newCapacity;
@@ -817,11 +487,6 @@ final class DanglingPointerState {
                 * activePointerCount
                 * activeVariableWordCount;
         int variableWordBase = slot * activeVariableWordCount;
-        int symbolBase = slot * activePointerCount * templateWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -841,18 +506,6 @@ final class DanglingPointerState {
             int unknown = (current | incoming) & FLAG_UNKNOWN;
             int nonNull = (current & incoming) & FLAG_NONNULL;
             originFlags[pointer] = (byte) (unknown | nonNull);
-
-            int symbolOffset = symbolBase + i * templateWords;
-            int stateOffset = pointer * templateWords;
-
-            for (int word = 0; word < templateWords; word++) {
-                symValue[stateOffset + word] |=
-                        symValueSnapshots[symbolOffset + word];
-                symPointee[stateOffset + word] |=
-                        symPointeeSnapshots[symbolOffset + word];
-                symCell[stateOffset + word] |=
-                        symCellSnapshots[symbolOffset + word];
-            }
         }
 
         for (int i = 0; i < activeVariableWordCount; i++) {
@@ -860,41 +513,10 @@ final class DanglingPointerState {
             mustDead[word] &= mustDeadSnapshots[variableWordBase + i];
             mayDead[word] |= mayDeadSnapshots[variableWordBase + i];
         }
-
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            captureMust[word] &= captureMustSnapshots[siteWordBase + i];
-            captureMay[word] |= captureMaySnapshots[siteWordBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            int snapshotOffset = sourceBase + i * templateWords;
-            int stateOffset = site * templateWords;
-
-            for (int word = 0; word < templateWords; word++) {
-                captureSource[stateOffset + word] |=
-                        captureSourceSnapshots[snapshotOffset + word];
-            }
-        }
     }
 }
 
 final class DanglingOrigin {
-    static final DanglingOrigin EMPTY = new DanglingOrigin(
-            new long[0],
-            new long[0],
-            false,
-            false
-    );
-
-    static final DanglingOrigin UNKNOWN = new DanglingOrigin(
-            new long[0],
-            new long[0],
-            true,
-            false
-    );
-
     final long[] frame;
     final long[] global;
     final boolean unknown;
@@ -912,26 +534,6 @@ final class DanglingOrigin {
         this.nonNull = nonNull;
     }
 
-    static DanglingOrigin frame(int variableId, int words) {
-        long[] bits = new long[words];
-        bits[variableId >>> 6] |= 1L << (variableId & 63);
-        return new DanglingOrigin(bits, new long[words], false, true);
-    }
-
-    static DanglingOrigin global(int variableId, int words) {
-        long[] bits = new long[words];
-        bits[variableId >>> 6] |= 1L << (variableId & 63);
-        return new DanglingOrigin(new long[words], bits, false, true);
-    }
-
-    static DanglingOrigin local(int variableId, int words) {
-        return frame(variableId, words);
-    }
-
-    static DanglingOrigin nonNull(int words) {
-        return new DanglingOrigin(new long[words], new long[words], false, true);
-    }
-
     byte flags() {
         return (byte) ((unknown ? DanglingPointerState.FLAG_UNKNOWN : 0)
                 | (nonNull ? DanglingPointerState.FLAG_NONNULL : 0));
@@ -943,15 +545,6 @@ final class DanglingOrigin {
         }
 
         return new DanglingOrigin(frame, global, unknown, true);
-    }
-
-    DanglingOrigin withoutFrame() {
-        return new DanglingOrigin(
-                new long[frame.length],
-                global,
-                unknown,
-                nonNull
-        );
     }
 
     DanglingOrigin union(DanglingOrigin other) {
@@ -997,10 +590,6 @@ final class DanglingOrigin {
 
     boolean definitelyNull() {
         return !nonNull && !unknown && !hasFrame() && !hasGlobal();
-    }
-
-    boolean definiteDangle() {
-        return hasFrame() && !unknown && !hasGlobal() && nonNull;
     }
 
     boolean hasDefiniteDead(long[] mustDeadBits) {

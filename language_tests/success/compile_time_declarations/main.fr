@@ -25,7 +25,7 @@ struct Point {
     struct Chosen {
         int32 y
     }
-    int32 G = 7
+    const int32 G = 7
 } #else {
     struct Chosen {
         uint8 z
@@ -34,7 +34,7 @@ struct Point {
 
 namespace n {
     #if (#IS_LINUX || #IS_WINDOWS || #IS_MACOS) {
-        int32 V = 3
+        const int32 V = 3
     } #else {
         int32 V = 4
     }
@@ -43,7 +43,7 @@ namespace n {
 namespace outer {
     namespace inner {
         #if (#IS_X86_64 || #IS_ARM64) {
-            int32 W = 5
+            const int32 W = 5
         } #else {
             int32 W = 6
         }
@@ -57,22 +57,22 @@ namespace outer {
 }
 
 #if (!#has_default_value(G)) {
-    int32 H = 8
+    const int32 H = 8
 } #else {
     int32 H = 0
 }
 
 #if (0) {
-    int32 chain_value = 1
+    const int32 chain_value = 1
 } #else #if (1) {
-    int32 chain_value = 2
+    const int32 chain_value = 2
 } #else {
     int32 chain_value = 3
 }
 
 #if (#IS_LINUX || #IS_WINDOWS || #IS_MACOS) {
     namespace chosen_namespace {
-        int32 A = 11
+        const int32 A = 11
     }
 } #else {
     namespace chosen_namespace {

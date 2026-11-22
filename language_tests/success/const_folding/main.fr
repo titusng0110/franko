@@ -8,7 +8,7 @@ import "franko/stdio"
 // shift), including a folded global initializer.
 // ============================================================
 
-int32 g = 2 * 21;
+const int32 g = 2 * 21;
 
 func main() -> int32 {
     int32 sum = 1 + 2;

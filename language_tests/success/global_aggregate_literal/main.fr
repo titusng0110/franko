@@ -21,14 +21,14 @@ struct Outer {
     int32 marker = 0
 }
 
-int32 G = 3
+const int32 G = 3
 
-Outer O = Outer { x = 1, marker = 104 }
-Outer P = Outer { x = 2, inner = Inner { a = 9 } }
-(int32, int32) T = (int32, int32) { 4 }
+const Outer O = Outer { x = 1, marker = 104 }
+const Outer P = Outer { x = 2, inner = Inner { a = 9 } }
+const (int32, int32) T = (int32, int32) { 4 }
 
 namespace n {
-    Outer N = Outer { x = 11 }
+    const Outer N = Outer { x = 11 }
 }
 
 func main() -> int32 {

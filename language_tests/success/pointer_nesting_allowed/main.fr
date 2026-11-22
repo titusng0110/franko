@@ -1,12 +1,32 @@
 import "franko/stdio"
 
+// ============================================================
+// LANGUAGE TEST: read-only pointer stacks
+// ============================================================
+// Only view<T> may point at another pointer. view<ptr<T>>,
+// view<view<T>>, view<mview<T>>, and deeper all-view stacks are
+// valid.
+// ============================================================
+
 func main() -> int32 {
     int32 x = 5
-    view<int32> inner = view(x)
-    ptr<view<int32>> pv = ptr(inner)
-    view<view<int32>> vv = view(inner)
 
-    stdout($($(pv)))
+    ptr<int32> p = ptr(x)
+    view<ptr<int32>> vp = view(p)
+
+    mview<int32> m = mview(x)
+    view<mview<int32>> vm = view(m)
+
+    view<int32> v = view(x)
+    view<view<int32>> vv = view(v)
+
+    view<view<ptr<int32>>> vvp = view(vp)
+
+    stdout($($(vp)))
     stdout($($(vv)))
+    stdout($($(vm)))
+    stdout($($($(vvp))))
+    stdout(#what_type(vvp))
+
     return 0
 }

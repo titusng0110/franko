@@ -1,0 +1,7 @@
+namespace util {
+    int32 offset = 100
+}
+
+func main() -> int32 {
+    return 0
+}

@@ -1,11 +1,11 @@
 import "franko/stdio"
 
 // ============================================================
-// LANGUAGE TEST: Implicitly Const Globals
+// LANGUAGE TEST: Explicitly Const Globals
 // ============================================================
-// Covers: globals without the const keyword are still read-only,
-// passable-by-value enum/struct defaults, namespace globals
-// with the same rules, and read-only view access over a global.
+// Covers: every global must declare const, passable-by-value
+// enum/struct defaults, namespace globals with the same rules,
+// and read-only view access over a global.
 // ============================================================
 
 struct Config {
@@ -18,13 +18,13 @@ enum<uint8> Mode {
     active = 9
 }
 
-int32 G = 7
-Mode mode = Mode::active
-Config cfg = Config { a = 3 }
+const int32 G = 7
+const Mode mode = Mode::active
+const Config cfg = Config { a = 3 }
 
 namespace n {
-    int32 X = 11
-    Config C = Config { a = 4 }
+    const int32 X = 11
+    const Config C = Config { a = 4 }
 }
 
 func main() -> int32 {

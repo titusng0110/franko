@@ -102,7 +102,8 @@ The creation intrinsic enforces the receiver's permission: calling a
 (`ptr(...) requires allocation rights (ptr) over its target`), while
 a `view<X> self` method is callable through any receiver. When the
 receiver is an lvalue reached through an inner pointer (for example
-`$($(v)[0]).increment()` where the element is an `mview<X>`), that inner
+`$($(vp)).increment()` where `vp` is a `view<ptr<X>>` and the inner pointer
+is `ptr<X>`), that inner
 pointer's own permission applies. Pointers cannot be stored in an
 array, struct, tuple, or pointer referent aggregate, for any permission;
 see

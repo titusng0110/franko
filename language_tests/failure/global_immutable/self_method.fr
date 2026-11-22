@@ -6,7 +6,7 @@ struct Counter {
     }
 }
 
-Counter counter
+const Counter counter
 
 func main() -> int32 {
     counter.add(1)

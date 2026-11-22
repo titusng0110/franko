@@ -3,12 +3,12 @@
 // namespace; duplicate symbols across the two forms are rejected
 // exactly like duplicates within one declaration.
 namespace a::b {
-    int32 x = 1
+    const int32 x = 1
 }
 
 namespace a {
     namespace b {
-        int32 x = 2
+        const int32 x = 2
     }
 }
 

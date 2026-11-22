@@ -15,9 +15,9 @@ struct Zero {
     int32 extra
 }
 
-int32 gz
+const int32 gz
 
-Zero gz_struct
+const Zero gz_struct
 
 func main() -> int32 {
     stdout(gz)

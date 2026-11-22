@@ -129,18 +129,6 @@ public class FunctionChecker {
                         + " type.");
             }
 
-            if (types.isWritablePointerToPointer(param.type)) {
-                diagnostics.error("Parameter '"
-                        + param.name
-                        + "' in function '"
-                        + node.symbol.qualifiedName()
-                        + "' has invalid writable pointer-to-pointer type "
-                        + types.describeSafe(param.type)
-                        + ". Writable pointer-to-pointer parameters would let a callee write a pointer into caller storage, so only read-only view<...> pointer-to-pointer parameters are allowed. Use view<"
-                        + types.describeSafe(param.type.referencedType)
-                        + "> or pass the pointer by value another way.");
-            }
-
             if (param.parameterDefault != null) {
                 types.ensureAssignable(
                         param.type,

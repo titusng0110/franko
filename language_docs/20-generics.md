@@ -277,11 +277,12 @@ means a non-generic `Box`, while `ptr<Box<T>>` means a generic instance.
 ## 20.6 Nested Generic Types
 
 Generic arguments compose with the ordinary type constructors. A generic
-argument may itself be a stacked pointer such as `ptr<int32>` when the
-resulting type is a pointer stack used as a local, parameter, or
-`view<ptr<T>>` out-parameter shape; it is rejected when instantiation
-would place a pointer inside an aggregate (struct field, array element,
-tuple element, or pointer referent aggregate) or in a return type:
+argument may itself be a pointer such as `ptr<int32>` when the resulting type
+is a read-only view stack used as a local or parameter, such as
+`view<ptr<int32>>`; it is rejected when the argument contains a writable
+pointer stack (`ptr<ptr<T>>`, `ptr<view<T>>`, `mview<ptr<T>>`, and so on),
+places a pointer inside an aggregate (struct field, array element, tuple
+element, or pointer referent aggregate), or appears in a return type:
 
 ```franko
 #generic struct Pair<typename A, typename B> {
@@ -398,10 +399,9 @@ each concrete argument. A generic function or method cannot return a
 pointer, and a generic struct cannot hold a pointer: instantiating `T` (or
 any nested combination such as `[T]`, `(T, int32)`, or a referent
 aggregate) in a field or return position with a pointer type is rejected.
-Stacked pointers such as `ptr<ptr<int32>>` remain ordinary pointer values
-and are allowed as locals and parameters; read-only stacked shapes such as
-`view<ptr<int32>>` are allowed as parameters, while writable
-pointer-to-pointer parameters are forbidden (see
+Only read-only view stacks such as `view<ptr<int32>>` are allowed as locals
+and parameters; writable pointer-to-pointer shapes (`ptr<ptr<T>>`,
+`ptr<view<T>>`, `mview<mview<T>>`, and so on) are rejected (see
 [Pointers](26-pointers.md#2610-pointer-parameters-and-returns)). Use
 `#is_assignable`, `#is_passable_by_value`, and `#is_returnable_by_value`
 to test what an instantiated argument supports:

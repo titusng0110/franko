@@ -9,7 +9,7 @@ import "franko/stdio"
 //   - a stacked pointer local is null-initialized
 // ============================================================
 
-view<int32> g
+const view<int32> g
 
 func main() -> int32 {
     // Local pointer declaration: null, guaranteed.
@@ -20,7 +20,7 @@ func main() -> int32 {
     stdout(g == null)
 
     // Stacked pointer local: null.
-    ptr<view<int32>> pp
+    view<ptr<int32>> pp
     stdout(pp == null)
 
     return 0

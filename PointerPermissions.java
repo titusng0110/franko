@@ -67,6 +67,80 @@ final class PointerPermissions {
                 || isStaticArrayViewDecay(sourceType, targetType);
     }
 
+    static boolean containsWritablePointerStack(SastType type) {
+        if (type == null) {
+            return false;
+        }
+
+        if (type.kind == SastTypeKind.PTR) {
+            if (type.permission != PtrPermission.READ_ONLY
+                    && type.referencedType != null
+                    && type.referencedType.kind == SastTypeKind.PTR) {
+                return true;
+            }
+
+            return containsWritablePointerStack(type.referencedType);
+        }
+
+        if (type.kind == SastTypeKind.DYNAMIC_ARRAY
+                || type.kind == SastTypeKind.STATIC_ARRAY) {
+            return containsWritablePointerStack(type.elementType);
+        }
+
+        if (type.kind == SastTypeKind.TUPLE) {
+            for (FieldSymbol field : type.fields) {
+                if (field != null && containsWritablePointerStack(field.type)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    static boolean containsWritablePointerStack(AstNode type) {
+        if (type == null) {
+            return false;
+        }
+
+        if (type.kind == AstKind.PTR_TYPE) {
+            if (type.permission != PtrPermission.READ_ONLY
+                    && type.type != null
+                    && type.type.kind == AstKind.PTR_TYPE) {
+                return true;
+            }
+
+            return containsWritablePointerStack(type.type);
+        }
+
+        if (type.kind == AstKind.DYNAMIC_ARRAY_TYPE
+                || type.kind == AstKind.STATIC_ARRAY_TYPE) {
+            return containsWritablePointerStack(type.type);
+        }
+
+        if (type.kind == AstKind.TUPLE_TYPE) {
+            for (AstNode element : type.elements) {
+                if (element != null
+                        && containsWritablePointerStack(element.type)) {
+                    return true;
+                }
+            }
+        }
+
+        if (type.kind == AstKind.STRUCT_TYPE
+                && type.genericArgs != null) {
+            for (AstNode argument : type.genericArgs) {
+                if (argument != null
+                        && argument.typeParameter
+                        && containsWritablePointerStack(argument.type)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     static String creationIntrinsic(PtrPermission permission) {
         switch (permission) {
             case OWNER: return "ptr";

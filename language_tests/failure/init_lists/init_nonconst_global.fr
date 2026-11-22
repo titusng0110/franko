@@ -2,9 +2,9 @@
 // Array literals are hoisted to constant global arrays, so their
 // elements must be compile-time constant everywhere — a runtime
 // expression in a literal is rejected in global initializers too.
-[int32] d;
+const [int32] d;
 
-view<[uint32, 1]> global_value = [d.length()];
+const view<[uint32, 1]> global_value = [d.length()];
 
 func main() -> int32 {
     return 0;

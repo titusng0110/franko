@@ -11,7 +11,7 @@ import "franko/stdio"
 // aggregate storage and never as return values.
 // ============================================================
 
-view<[byte, 6]> GREETING = "global";
+const view<[byte, 6]> GREETING = "global";
 
 func blen(view<[byte, 3]> s) -> void {
     stdout($(s).length());

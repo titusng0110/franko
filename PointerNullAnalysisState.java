@@ -6,11 +6,10 @@ final class PointerNullAnalysisState {
     static final byte POINTING = 1;
     static final byte MAYBE_NULL = 2;
 
-    static final int BINDING_STRIDE = 4;
+    static final int BINDING_STRIDE = 3;
     static final int BINDING_VALUE = 0;
     static final int BINDING_POINTEE = 1;
-    static final int BINDING_CELL = 2;
-    static final int BINDING_ROOT_ARG = 3;
+    static final int BINDING_ROOT_ARG = 2;
 
     final MemoryAnalysisContext context;
     final MemoryTemplateRegistry templates;
@@ -23,37 +22,26 @@ final class PointerNullAnalysisState {
     final int varWords;
     final int paramCount;
     final int paramWords;
-    final int siteCount;
-    final int siteWords;
     final int templateWords;
 
     byte[] nullState;
     long[] cellTargets;
     long[] symValue;
     long[] symPointee;
-    long[] symCell;
 
     long[] derefMust;
     long[] derefMay;
     long[] pointeeDerefMust;
     long[] pointeeDerefMay;
-    long[] slotMust;
-    long[] slotMay;
-    long[] slotSource;
-    int[] slotTargetParam;
 
     private byte[] nullSnapshots = new byte[0];
     private long[] cellSnapshots = new long[0];
     private long[] symValueSnapshots = new long[0];
     private long[] symPointeeSnapshots = new long[0];
-    private long[] symCellSnapshots = new long[0];
     private long[] derefMustSnapshots = new long[0];
     private long[] derefMaySnapshots = new long[0];
     private long[] pointeeDerefMustSnapshots = new long[0];
     private long[] pointeeDerefMaySnapshots = new long[0];
-    private long[] slotMustSnapshots = new long[0];
-    private long[] slotMaySnapshots = new long[0];
-    private long[] slotSourceSnapshots = new long[0];
 
     int capacity;
     int snapshotCount;
@@ -62,14 +50,9 @@ final class PointerNullAnalysisState {
 
     private int[] activePointerIndices = new int[0];
     private int[] activeVariableWordIds = new int[0];
-    private int[] activeAssignmentSiteIds = new int[0];
-    private int[] activeAssignmentSiteWordIds = new int[0];
-    private int[] activeAssignmentSiteWordIndexByWord = new int[0];
 
     private int activePointerCount;
     private int activeVariableWordCount;
-    private int activeAssignmentSiteCount;
-    private int activeAssignmentSiteWordCount;
     private int currentFunctionId = -1;
 
     PointerNullAnalysisState(MemoryAnalysisContext context) {
@@ -82,22 +65,16 @@ final class PointerNullAnalysisState {
         this.varWords = Math.max(1, (variableCount + 63) >>> 6);
         this.paramCount = templates.paramCount;
         this.paramWords = Math.max(1, (paramCount + 63) >>> 6);
-        this.siteCount = context.siteCount;
-        this.siteWords = Math.max(1, (siteCount + 63) >>> 6);
         this.templateWords = templates.words;
         this.snapshotRowBytes =
                 (long) context.maxActivePointerCount
                 + 8L
                         * context.maxActivePointerCount
                         * context.maxActiveVariableWordCount
-                + 24L
+                + 16L
                         * context.maxActivePointerCount
                         * templateWords
-                + 32L * paramWords
-                + 16L * context.maxActiveAssignmentSiteWordCount
-                + 8L
-                        * context.maxActiveAssignmentSiteCount
-                        * templateWords;
+                + 32L * paramWords;
         this.snapshotLimitSlots = snapshotLimitSlots(snapshotRowBytes);
 
         allocateState();
@@ -124,9 +101,9 @@ final class PointerNullAnalysisState {
     }
 
     private String snapshotComplexity() {
-        return count(activeAssignmentSiteCount, "assignment site")
+        return count(activePointerCount, "active pointer")
                 + " and "
-                + count(activePointerCount, "active pointer");
+                + count(activeVariableWordCount, "variable word");
     }
 
     private static String count(int value, String noun) {
@@ -139,12 +116,6 @@ final class PointerNullAnalysisState {
 
         appendOwner(
                 result,
-                "assignment site",
-                context.maxActiveAssignmentSiteCount,
-                context.maxActiveAssignmentSiteFunctionId
-        );
-        appendOwner(
-                result,
                 "active pointer",
                 context.maxActivePointerCount,
                 context.maxActivePointerFunctionId
@@ -154,12 +125,6 @@ final class PointerNullAnalysisState {
                 "variable word",
                 context.maxActiveVariableWordCount,
                 context.maxActiveVariableWordFunctionId
-        );
-        appendOwner(
-                result,
-                "assignment-site word",
-                context.maxActiveAssignmentSiteWordCount,
-                context.maxActiveAssignmentSiteWordFunctionId
         );
 
         return result.toString();
@@ -199,33 +164,8 @@ final class PointerNullAnalysisState {
         currentFunctionId = functionId;
         activePointerIndices = context.functionPointerIndices[functionId];
         activeVariableWordIds = context.functionVariableWordIds[functionId];
-        activeAssignmentSiteIds = context.functionAssignmentSiteIds[functionId];
-        activeAssignmentSiteWordIds =
-                context.functionAssignmentSiteWordIds[functionId];
         activePointerCount = activePointerIndices.length;
         activeVariableWordCount = activeVariableWordIds.length;
-        activeAssignmentSiteCount = activeAssignmentSiteIds.length;
-        activeAssignmentSiteWordCount = activeAssignmentSiteWordIds.length;
-
-        if (activeAssignmentSiteWordIndexByWord.length != siteWords) {
-            activeAssignmentSiteWordIndexByWord = new int[siteWords];
-        }
-
-        Arrays.fill(activeAssignmentSiteWordIndexByWord, -1);
-
-        for (int i = 0; i < activeAssignmentSiteWordIds.length; i++) {
-            activeAssignmentSiteWordIndexByWord[
-                    activeAssignmentSiteWordIds[i]
-            ] = i;
-        }
-    }
-
-    int activeAssignmentSiteCount() {
-        return activeAssignmentSiteCount;
-    }
-
-    int activeAssignmentSiteId(int index) {
-        return activeAssignmentSiteIds[index];
     }
 
     private void allocateState() {
@@ -233,16 +173,10 @@ final class PointerNullAnalysisState {
         cellTargets = new long[pointerCount * varWords];
         symValue = new long[pointerCount * templateWords];
         symPointee = new long[pointerCount * templateWords];
-        symCell = new long[pointerCount * templateWords];
         derefMust = new long[paramWords];
         derefMay = new long[paramWords];
         pointeeDerefMust = new long[paramWords];
         pointeeDerefMay = new long[paramWords];
-        slotMust = new long[siteWords];
-        slotMay = new long[siteWords];
-        slotSource = new long[siteCount * templateWords];
-        slotTargetParam = new int[siteCount];
-        Arrays.fill(slotTargetParam, -1);
     }
 
     void reset() {
@@ -266,33 +200,12 @@ final class PointerNullAnalysisState {
                     pointer * templateWords + templateWords,
                     0L
             );
-            Arrays.fill(
-                    symCell,
-                    pointer * templateWords,
-                    pointer * templateWords + templateWords,
-                    0L
-            );
         }
 
         Arrays.fill(derefMust, 0L);
         Arrays.fill(derefMay, 0L);
         Arrays.fill(pointeeDerefMust, 0L);
         Arrays.fill(pointeeDerefMay, 0L);
-
-        for (int word : activeAssignmentSiteWordIds) {
-            slotMust[word] = 0L;
-            slotMay[word] = 0L;
-        }
-
-        for (int site : activeAssignmentSiteIds) {
-            Arrays.fill(
-                    slotSource,
-                    site * templateWords,
-                    site * templateWords + templateWords,
-                    0L
-            );
-            slotTargetParam[site] = -1;
-        }
 
         snapshotCount = 0;
     }
@@ -406,14 +319,6 @@ final class PointerNullAnalysisState {
         return pointerIndex * templateWords;
     }
 
-    int symCellOffset(int pointerIndex) {
-        return pointerIndex * templateWords;
-    }
-
-    int slotSourceOffset(int siteId) {
-        return siteId * templateWords;
-    }
-
     void markDeref(int param, boolean definite) {
         if (param < 0 || param >= paramCount) {
             return;
@@ -448,32 +353,6 @@ final class PointerNullAnalysisState {
         return bitAt(pointeeDerefMaySnapshots, slot * paramWords, param);
     }
 
-    boolean slotMustAt(int slot, int siteId) {
-        int word = siteId >>> 6;
-        int localWord = activeAssignmentSiteWordIndexByWord[word];
-
-        if (localWord < 0) {
-            return false;
-        }
-
-        return (slotMustSnapshots[
-                slot * activeAssignmentSiteWordCount + localWord
-        ] & (1L << (siteId & 63))) != 0L;
-    }
-
-    boolean slotMayAt(int slot, int siteId) {
-        int word = siteId >>> 6;
-        int localWord = activeAssignmentSiteWordIndexByWord[word];
-
-        if (localWord < 0) {
-            return false;
-        }
-
-        return (slotMaySnapshots[
-                slot * activeAssignmentSiteWordCount + localWord
-        ] & (1L << (siteId & 63))) != 0L;
-    }
-
     private static boolean bitAt(long[] bits, int offset, int index) {
         return (bits[offset + (index >>> 6)] & (1L << (index & 63))) != 0L;
     }
@@ -489,10 +368,6 @@ final class PointerNullAnalysisState {
                 * activeVariableWordCount;
         int symbolBase = slot * activePointerCount * templateWords;
         int parameterBase = slot * paramWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -517,13 +392,6 @@ final class PointerNullAnalysisState {
                     symPointee,
                     stateOffset,
                     symPointeeSnapshots,
-                    symbolOffset,
-                    templateWords
-            );
-            System.arraycopy(
-                    symCell,
-                    stateOffset,
-                    symCellSnapshots,
                     symbolOffset,
                     templateWords
             );
@@ -558,23 +426,6 @@ final class PointerNullAnalysisState {
                 paramWords
         );
 
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            slotMustSnapshots[siteWordBase + i] = slotMust[word];
-            slotMaySnapshots[siteWordBase + i] = slotMay[word];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            System.arraycopy(
-                    slotSource,
-                    site * templateWords,
-                    slotSourceSnapshots,
-                    sourceBase + i * templateWords,
-                    templateWords
-            );
-        }
-
         return slot;
     }
 
@@ -589,10 +440,6 @@ final class PointerNullAnalysisState {
                 * activeVariableWordCount;
         int symbolBase = slot * activePointerCount * templateWords;
         int parameterBase = slot * paramWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -622,13 +469,6 @@ final class PointerNullAnalysisState {
                     stateOffset,
                     templateWords
             );
-            System.arraycopy(
-                    symCellSnapshots,
-                    symbolOffset,
-                    symCell,
-                    stateOffset,
-                    templateWords
-            );
         }
 
         System.arraycopy(
@@ -659,23 +499,6 @@ final class PointerNullAnalysisState {
                 0,
                 paramWords
         );
-
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            slotMust[word] = slotMustSnapshots[siteWordBase + i];
-            slotMay[word] = slotMaySnapshots[siteWordBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            System.arraycopy(
-                    slotSourceSnapshots,
-                    sourceBase + i * templateWords,
-                    slotSource,
-                    site * templateWords,
-                    templateWords
-            );
-        }
     }
 
     private void ensureCapacity(int required) {
@@ -715,10 +538,6 @@ final class PointerNullAnalysisState {
                 symPointeeSnapshots,
                 newCapacity * context.maxActivePointerCount * templateWords
         );
-        symCellSnapshots = grow(
-                symCellSnapshots,
-                newCapacity * context.maxActivePointerCount * templateWords
-        );
         derefMustSnapshots = grow(
                 derefMustSnapshots,
                 newCapacity * paramWords
@@ -734,20 +553,6 @@ final class PointerNullAnalysisState {
         pointeeDerefMaySnapshots = grow(
                 pointeeDerefMaySnapshots,
                 newCapacity * paramWords
-        );
-        slotMustSnapshots = grow(
-                slotMustSnapshots,
-                newCapacity * context.maxActiveAssignmentSiteWordCount
-        );
-        slotMaySnapshots = grow(
-                slotMaySnapshots,
-                newCapacity * context.maxActiveAssignmentSiteWordCount
-        );
-        slotSourceSnapshots = grow(
-                slotSourceSnapshots,
-                newCapacity
-                        * context.maxActiveAssignmentSiteCount
-                        * templateWords
         );
 
         capacity = newCapacity;
@@ -820,10 +625,6 @@ final class PointerNullAnalysisState {
                 * activeVariableWordCount;
         int symbolBase = slot * activePointerCount * templateWords;
         int parameterBase = slot * paramWords;
-        int siteWordBase = slot * activeAssignmentSiteWordCount;
-        int sourceBase = slot
-                * activeAssignmentSiteCount
-                * templateWords;
 
         for (int i = 0; i < activePointerCount; i++) {
             int pointer = activePointerIndices[i];
@@ -850,8 +651,6 @@ final class PointerNullAnalysisState {
                         symValueSnapshots[symbolOffset + word];
                 symPointee[stateOffset + word] |=
                         symPointeeSnapshots[symbolOffset + word];
-                symCell[stateOffset + word] |=
-                        symCellSnapshots[symbolOffset + word];
             }
         }
 
@@ -862,23 +661,6 @@ final class PointerNullAnalysisState {
                     pointeeDerefMustSnapshots[parameterBase + i];
             pointeeDerefMay[i] |=
                     pointeeDerefMaySnapshots[parameterBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteWordCount; i++) {
-            int word = activeAssignmentSiteWordIds[i];
-            slotMust[word] &= slotMustSnapshots[siteWordBase + i];
-            slotMay[word] |= slotMaySnapshots[siteWordBase + i];
-        }
-
-        for (int i = 0; i < activeAssignmentSiteCount; i++) {
-            int site = activeAssignmentSiteIds[i];
-            int snapshotOffset = sourceBase + i * templateWords;
-            int stateOffset = site * templateWords;
-
-            for (int word = 0; word < templateWords; word++) {
-                slotSource[stateOffset + word] |=
-                        slotSourceSnapshots[snapshotOffset + word];
-            }
         }
     }
 }

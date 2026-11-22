@@ -6,7 +6,7 @@ struct Point {
     int32 y
 }
 
-Point gp = 1 + 2
+const Point gp = 1 + 2
 
 func main() -> int32 {
     return 0

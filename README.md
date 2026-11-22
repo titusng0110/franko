@@ -10,14 +10,15 @@ Its defining features are:
 
 - **Pointer capabilities.** `ptr<T>` owns, `mview<T>` mutates, and `view<T>`
   reads. The permission lattice is enforced by the compiler, with no raw
-  pointer arithmetic or ownership annotations.
+  pointer arithmetic or ownership annotations. Only read-only `view<T>` may
+  point at another pointer, and globals must declare `const`.
 - **No hidden heap allocation or copying.** Dynamic arrays have a monopoly
   on the heap: they are explicitly `init`/`resize`/`uninit`ed. No garbage collection (GC), implicit deep copy, or hidden
   memory allocation.
 - **Whole-program memory safety, not just local checks.** Three interprocedural
   analyzers run over an exact call graph with summary-based BFS and must/may
-  facts: null-state analysis tracks pointers, pointee cells, argument
-  requirements, and call results; dangling-pointer analysis tracks frame
+  facts: null-state analysis tracks pointers, read-only pointer cells,
+  argument requirements, and call results; dangling-pointer analysis tracks frame
   liveness through blocks, loops, breaks, returns, and calls, catching escapes
   and use-after-scope; dynamic-array lifecycle analysis tracks aliases and
   `init`/`resize`/`uninit` state across calls, catching double-frees, stale

@@ -27,15 +27,15 @@ x += 1         // error
 x++            // error: equivalent to x += 1
 ```
 
-Every global variable is implicitly const, even when the declaration omits
-the `const` keyword. Namespace variables are globals too:
+Every global variable must declare `const` explicitly. Namespace variables
+are globals too:
 
 ```franko
-int32 G = 1
+const int32 G = 1
 G = 2          // error: Cannot assign to global variable 'G'
 
 namespace util {
-    int32 offset = 100
+    const int32 offset = 100
 }
 
 util::offset = 5   // error: Cannot assign to global variable 'offset'
@@ -78,9 +78,8 @@ Pointer assignment accepts an exactly matching pointer type, or one of
 the implicit pointer conversions:
 
 - a permission downgrade over an identical referenced type
-  (`ptr<T>` to `mview<T>`/`view<T>`, `mview<T>` to `view<T>`; stacked
-  pointers downgrade at the outermost level only, such as
-  `ptr<ptr<T>>` to `view<ptr<T>>`);
+  (`ptr<T>` to `mview<T>`/`view<T>`, `mview<T>` to `view<T>`; a read-only
+  stack such as `view<ptr<T>>` keeps its referent type identical);
 - the outermost static-to-dynamic array view decay
   (`mview<[T, N]>`/`view<[T, N]>` to `mview<[T]>`/`view<[T]>`, optionally
   combined with a downgrade from `ptr<[T, N]>` to `mview<[T]>`/`view<[T]>`).

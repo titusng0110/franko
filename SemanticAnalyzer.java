@@ -441,6 +441,8 @@ public final class SemanticAnalyzer {
                         true
                 );
 
+                sym.explicitConst = item.isConst;
+
                 if (item.literalBytes != null) {
                     sym.literalBytes = item.literalBytes;
                 }

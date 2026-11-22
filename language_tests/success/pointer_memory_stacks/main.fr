@@ -4,6 +4,7 @@ func use_ptr(ptr<int32> p) -> int32 {
     if (p == null) {
         return -1
     }
+
     return $(p)
 }
 
@@ -14,11 +15,7 @@ func main() -> int32 {
     ptr<int32> p = ptr(a)
     stdout($(p))
 
-    ptr<ptr<int32>> pp = ptr(p)
-    ptr<int32> q = $(pp)
-    stdout($(q))
-
-    view<ptr<int32>> rp = pp
+    view<ptr<int32>> rp = view(p)
     ptr<int32> r = $(rp)
     stdout($(r))
 

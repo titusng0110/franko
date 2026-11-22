@@ -4,10 +4,10 @@ import "franko/stdio"
 // A qualified name resolves strictly inside the named namespace path:
 // `a::w` does not find `w` declared in the nested namespace `a::b`.
 namespace a {
-    int32 v = 1
+    const int32 v = 1
 
     namespace b {
-        int32 w = 2
+        const int32 w = 2
     }
 }
 

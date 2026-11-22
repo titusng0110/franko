@@ -18,7 +18,7 @@ Literal lit = Literal { x = 0, def = 1 }
 Aggregate literals are expressions, but they are only valid in the specific
 value-consuming contexts listed in [Allowed Expression Contexts](#306-allowed-expression-contexts).
 A struct or tuple aggregate literal may also initialize a global, where every
-entry must be a static value; the global is then implicitly const.
+entry must be a static value; the global must declare `const`.
 
 ## 30.1 Struct Literal Expressions
 

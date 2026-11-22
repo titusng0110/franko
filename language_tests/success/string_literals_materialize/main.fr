@@ -2,7 +2,7 @@
 
 import "franko/stdio"
 
-view<[byte, 5]> GLOBAL_TEXT = "he" + "llo"
+const view<[byte, 5]> GLOBAL_TEXT = "he" + "llo"
 
 func take(view<[byte, 5]> s) -> uint32 {
     return $(s).length()

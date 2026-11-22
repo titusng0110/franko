@@ -63,11 +63,14 @@ compilation target. Exactly one OS constant and one architecture constant
 are `1`.
 
 ```franko
-int32 os_count = #IS_LINUX + #IS_WINDOWS + #IS_MACOS;
-int32 arch_count = #IS_X86_64 + #IS_ARM64;
+const int32 os_count = #IS_LINUX + #IS_WINDOWS + #IS_MACOS;
+const int32 arch_count = #IS_X86_64 + #IS_ARM64;
 
-stdout(os_count);    // 1
-stdout(arch_count);  // 1
+func main() -> int32 {
+    stdout(os_count);    // 1
+    stdout(arch_count);  // 1
+    return 0
+}
 ```
 
 `#` names are not variables. They cannot be assigned to, passed around, or
@@ -652,7 +655,7 @@ positions:
 
 ```franko
 [int32, #IS_LINUX] xs         // invalid
-int32 g = #IS_LINUX           // invalid: global const initializer
+const int32 g = #IS_LINUX     // invalid: global const initializer
 ```
 
 Do not expect `#if` to create a scope:

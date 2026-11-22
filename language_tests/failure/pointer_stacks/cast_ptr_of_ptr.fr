@@ -1,0 +1,5 @@
+func main() -> int32 {
+    ptr<int32> p
+    cast<ptr<ptr<int32>>>(p)
+    return 0
+}

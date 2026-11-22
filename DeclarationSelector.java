@@ -394,6 +394,8 @@ final class DeclarationSelector {
                 true
         );
 
+        symbol.explicitConst = node.isConst;
+
         ctx.declareGlobalVariable(symbol);
     }
 

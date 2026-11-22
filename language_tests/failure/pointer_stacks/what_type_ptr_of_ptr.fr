@@ -1,0 +1,6 @@
+import "franko/stdio"
+
+func main() -> int32 {
+    stdout(#what_type(ptr<ptr<int32>>))
+    return 0
+}

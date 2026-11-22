@@ -1,0 +1,9 @@
+func main() -> int32 {
+    int32 x = 1
+    view<ptr<int32>> vp
+    {
+        ptr<int32> p = ptr(x)
+        vp = view(p)
+    }
+    return $($(vp))
+}

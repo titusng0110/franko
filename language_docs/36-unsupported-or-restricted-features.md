@@ -93,9 +93,9 @@ properties. Globals cannot be dynamic arrays. See
 
 The compiler does not fully track dangling pointers. It detects using a
 pointer after its inner block or loop body has ended and passing such a
-pointer as a call argument. Pointer returns, aggregate stores, mutable
-global stores, and writable pointer-to-pointer parameters are rejected
-by the type rules, so there is no return/store path left to track.
+pointer as a call argument. Pointer returns, aggregate stores, and mutable
+global stores are rejected by the type rules, and writable pointer-to-pointer
+types do not exist, so there is no return/store path left to track.
 Decayed static-array views refer to their original array, so a decayed
 view of local array storage dangles exactly like any other pointer to
 that local once the block ends. Stacked-pointer chains, loop-carried
@@ -117,7 +117,7 @@ The unary plus operator does not exist in the language:
 
 Shift compound assignments (`<<=`, `>>=`) also do not exist: assignment has plain `=` plus the arithmetic (`+=`, `-=`, `*=`, `/=`, `%=`) and bitwise (`&=`, `|=`, `^=`) compound forms (see [Assignment](16-assignment.md)).
 
-Struct comparison and assignment operators are overloadable through `OPERATOR_*` methods. Arithmetic, bitwise, shift, logical, and unary operators are not overloadable; a struct operand is still rejected for those operators. A passable-by-value struct cannot declare `OPERATOR_MOV`; only non-passable structs without pointers may opt into custom whole-value assignment. Compound assignment methods remain available on passable-by-value structs. `const` is limited to passable-by-value locals, parameters, and globals; it cannot be used on arrays, aggregates with pointer or array members, `void`, or struct fields. Global variables are always implicitly const. See [Operators](13-operators.md#1310-struct-operator-overloading) and [Declarations](18-declarations.md#188-const-storage).
+Struct comparison and assignment operators are overloadable through `OPERATOR_*` methods. Arithmetic, bitwise, shift, logical, and unary operators are not overloadable; a struct operand is still rejected for those operators. A passable-by-value struct cannot declare `OPERATOR_MOV`; only non-passable structs without pointers may opt into custom whole-value assignment. Compound assignment methods remain available on passable-by-value structs. `const` is limited to passable-by-value locals, parameters, and globals; it cannot be used on arrays, aggregates with pointer or array members, `void`, or struct fields. Global variables must declare `const` explicitly. See [Operators](13-operators.md#1310-struct-operator-overloading) and [Declarations](18-declarations.md#188-const-storage).
 
 ## 36.13 String Literals Cannot Initialize Arrays
 
@@ -159,7 +159,7 @@ Only `if`, `while`, `for`, `break`, and `continue` control flow is implemented. 
 
 Only struct declarations, global variable declarations, function declarations, namespace declarations, imports, and `#if` declaration conditionals are valid at global scope.
 
-Executable statements are invalid at global scope. Global variables are implicitly const and must be passable by value, so arrays and aggregates with pointer or array members cannot be global. Static struct/tuple aggregate literals may initialize globals; field-wise declaration initializers remain local-only. See [Aggregate Literals](30-aggregate-literals.md) and [Declarations](18-declarations.md#184-global-variable-declarations).
+Executable statements are invalid at global scope. Global variables must declare `const` and must be passable by value, so arrays and aggregates with pointer or array members cannot be global. Static struct/tuple aggregate literals may initialize globals; field-wise declaration initializers remain local-only. See [Aggregate Literals](30-aggregate-literals.md) and [Declarations](18-declarations.md#184-global-variable-declarations).
 
 ## 36.16 No C-Style Casts, Ternary, or Multiple Declarators
 
@@ -176,8 +176,8 @@ duration of the full expression. The operator method must not retain the
 borrowed `other` view beyond the call.
 
 The direct escape is closed by the operator signatures (`uint8`/`void`
-returns): operator methods cannot return pointers, and pointers cannot be
-stored in aggregates or written through writable pointer-to-pointer parameters,
+returns): operator methods cannot return pointers, pointers cannot be
+stored in aggregates, and writable pointer-to-pointer types do not exist,
 so the borrowed view cannot be retained beyond the call. Using it after
 the full expression ends is a use-after-scope error. Ordinary
 non-operator methods with `view<T>` parameters are checked the same way.
@@ -211,9 +211,9 @@ array, struct, or tuple, and no pointer referent may be an aggregate that
 contains a pointer. This includes `[ptr<T>]`, `[ptr<T>, N]`, struct fields
 of type `ptr<T>` or `view<T>`, tuple elements of type `ptr<T>` or
 `view<T>`, and `ptr<[ptr<T>]>` or `view<[view<T>]>` whose referent
-aggregate contains a pointer. Pointer stacks such as `ptr<ptr<T>>` and
-read-only `view<ptr<T>>` remain allowed. The declaration is rejected by
-type checking.
+aggregate contains a pointer. Only read-only view stacks such as
+`view<ptr<T>>` and `view<view<T>>` remain allowed; writable stacks such as
+`ptr<ptr<T>>` are rejected by type checking.
 
 The restriction keeps downward-only pointers from escaping into
 unrelated storage. Keep pointers as direct variables, parameters, or

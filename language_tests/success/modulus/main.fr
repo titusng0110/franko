@@ -7,7 +7,7 @@ import "franko/stdio"
 // the dividend, exactly like the generated C++. `%` is also a valid
 // constExpr in declaration initializers and array sizes.
 
-int32 size = 7 % 3
+const int32 size = 7 % 3
 
 func main() -> int32 {
     [int32, 5 % 3] tiny;

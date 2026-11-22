@@ -8,7 +8,7 @@
 
 import "franko/stdio"
 
-view<int32> g_view
+const view<int32> g_view
 
 func main() -> int32 {
     ptr<int32> p
@@ -27,7 +27,7 @@ func main() -> int32 {
     stdout(am == null)
     stdout(av == null)
 
-    ptr<view<int32>> pp
+    view<ptr<int32>> pp
     stdout(pp == null)
 
     view<ptr<int32>> vp

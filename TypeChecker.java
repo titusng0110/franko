@@ -423,18 +423,20 @@ public class TypeChecker {
         return false;
     }
 
-    public boolean isWritablePointerToPointer(SastType type) {
-        if (type == null || type.kind != SastTypeKind.PTR) {
-            return false;
+    public boolean ensureNoWritablePointerStack(SastType type, String where) {
+        if (!PointerPermissions.containsWritablePointerStack(type)) {
+            return true;
         }
 
-        if (type.permission != PtrPermission.OWNER
-                && type.permission != PtrPermission.MUTABLE) {
-            return false;
-        }
-
-        return type.referencedType != null
-                && type.referencedType.kind == SastTypeKind.PTR;
+        diagnostics.error(where
+                + " has type '"
+                + describeSafe(type)
+                + "': ptr<T> and mview<T> cannot point to another pointer."
+                + " A writable pointer-to-pointer would let a callee replace"
+                + " a pointer in caller storage, so pointer stacks must be"
+                + " read-only. Use view<T> for every outer level, or pass the"
+                + " inner pointer directly.");
+        return false;
     }
 
     public boolean isNullType(SastType t) {

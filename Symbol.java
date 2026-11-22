@@ -31,6 +31,7 @@ final class Symbol {
     InlineMode inlineMode = InlineMode.DEFAULT;
     String genericGroup;
     String genericHash;
+    boolean explicitConst = false;
 
     BigInteger compileTimeConstantValue;
     List<BigInteger> literalBytes;

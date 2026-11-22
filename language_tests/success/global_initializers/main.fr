@@ -7,9 +7,9 @@ import "franko/stdio"
 // that are folded at compile time (1 + 2 and 1 << 8).
 // ============================================================
 
-int32 g = 1 + 2
+const int32 g = 1 + 2
 
-uint64 mask = 1 << 8
+const uint64 mask = 1 << 8
 
 func main() -> int32 {
     stdout(g)

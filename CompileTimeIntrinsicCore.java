@@ -270,6 +270,10 @@ final class CompileTimeIntrinsicCore {
             return null;
         }
 
+        if (PointerPermissions.containsWritablePointerStack(type)) {
+            return null;
+        }
+
         if (type.kind == AstKind.PRIMITIVE_TYPE) {
             return type.primitive.name().toLowerCase();
         }

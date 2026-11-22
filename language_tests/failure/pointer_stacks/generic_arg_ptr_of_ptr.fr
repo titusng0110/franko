@@ -1,0 +1,8 @@
+#generic struct Box<typename T> {
+    T value
+}
+
+func main() -> int32 {
+    Box<ptr<ptr<int32>>> box
+    return 0
+}

@@ -99,11 +99,11 @@ func main() -> int32 {
 
     stdout(5)
 
-    // ptr<view<int32>> null handling.
-    view<int32> vv = view(x)
-    ptr<view<int32>> pp
+    // view<ptr<int32>> null handling.
+    ptr<int32> slot = ptr(x)
+    view<ptr<int32>> pp
     stdout(pp == null)
-    pp = ptr(vv)
+    pp = view(slot)
     stdout(pp != null)
 
     // Assignment from a certified variable chain stays certified.

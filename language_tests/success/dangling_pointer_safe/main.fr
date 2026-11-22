@@ -9,7 +9,7 @@ import "franko/stdio"
 // view directly, never as a mutable pointer.
 // ============================================================
 
-view<[int32, 4]> GLOBAL = [1, 2, 3, 4]
+const view<[int32, 4]> GLOBAL = [1, 2, 3, 4]
 
 func use_param(ptr<int32> p) -> int32 {
     if (p == null) {

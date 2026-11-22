@@ -10,7 +10,7 @@ import "franko/stdio"
 
 // --- Namespace declaration ---
 namespace math {
-    int32 scale = 10
+    const int32 scale = 10
 
     struct Vec2 {
         int32 x
@@ -23,7 +23,7 @@ namespace math {
 }
 
 // --- Global functions and variables ---
-int32 global_offset = 100;
+const int32 global_offset = 100;
 
 func main() -> int32 {
     // --- Print statements (dedicated statement, not a function) ---

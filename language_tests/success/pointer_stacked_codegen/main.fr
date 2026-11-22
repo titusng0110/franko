@@ -3,16 +3,11 @@ import "franko/stdio"
 func main() -> int32 {
     int32 x = 5
     ptr<int32> p = ptr(x)
-    ptr<ptr<int32>> pp = ptr(p)
-    view<ptr<int32>> vp = pp
-    view<ptr<int32>> vp2 = cast<view<ptr<int32>>>(pp)
-    mview<ptr<int32>> mp = mview(p)
-    view<ptr<int32>> vp3 = mp
+    view<ptr<int32>> vp = view(p)
+    view<ptr<int32>> vp2 = cast<view<ptr<int32>>>(view(p))
 
-    stdout($($(pp)))
     stdout($($(vp)))
     stdout($($(vp2)))
-    stdout($($(vp3)))
 
     [int32, 2] arr
     arr[0] = 7

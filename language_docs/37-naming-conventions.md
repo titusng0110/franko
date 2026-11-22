@@ -165,22 +165,22 @@ Values intended to be constants use `ALL_CAPS_WITH_UNDERSCORES`.
 casing, but `const int32 MAX_SIZE = 10` is the recommended style:
 
 ```franko
-byte IS_WINDOWS = 0
-int32 MAX_SIZE = 10
+const byte IS_WINDOWS = 0
+const int32 MAX_SIZE = 10
 ```
 
 A constant that belongs to a private member scope uses the single-underscore
 prefix:
 
 ```franko
-int32 _END = 0xFFFFFFFF
-int32 _ALLOCATED = 0xFFFFFFFE
+const int32 _END = 0xFFFFFFFF
+const int32 _ALLOCATED = 0xFFFFFFFE
 ```
 
 An internal constant adds the two-underscore prefix:
 
 ```franko
-int32 __SECRET_CONSTANT = 42
+const int32 __SECRET_CONSTANT = 42
 ```
 
 ## 37.7 Private and Internal Prefixes

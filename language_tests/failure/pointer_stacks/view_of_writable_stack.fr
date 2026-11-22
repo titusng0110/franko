@@ -1,0 +1,4 @@
+func main() -> int32 {
+    view<ptr<ptr<int32>>> p
+    return 0
+}

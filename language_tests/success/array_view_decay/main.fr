@@ -32,7 +32,7 @@ func f(view<[int32]> x) -> int32 {
     return 2;
 }
 
-view<[int32]> global_m = [1, 2, 3]
+const view<[int32]> global_m = [1, 2, 3]
 
 func main() -> int32 {
     [int32, 4] xs;

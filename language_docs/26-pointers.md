@@ -26,9 +26,8 @@ ptr<[int32]> ap;
 ```
 
 Pointers are values. They can be assigned and passed down to callees, but
-they cannot be stored in aggregates, returned, or written back through
-writable pointer-to-pointer parameters. Pointer stacks are allowed, and only read-only
-pointer globals are allowed.
+they cannot be stored in aggregates or returned. Only a read-only `view<T>`
+may point at another pointer, and only read-only pointer globals are allowed.
 
 Pointers are typed, assignable, copyable, dereferenceable, and comparable.
 
@@ -70,7 +69,7 @@ This limits a const struct receiver to `view<X> self` methods.
 holding `p`: when `p` is a const `ptr<int32>`, `$(p) = 5` is valid and
 `p = ...` is not. See [Declarations](18-declarations.md#188-const-storage).
 
-Every global variable is implicitly const, so `ptr(global)` and
+Every global variable must declare `const`, so `ptr(global)` and
 `mview(global)` are rejected; use `view(global)` for read-only
 access. Taking a mutable pointer to a field or element of a global is
 rejected for the same reason.
@@ -93,16 +92,30 @@ $(v).length();  // intrinsic over the pointee
 
 ## 26.3 Stacked Pointers
 
-A pointer referent may itself be a pointer, to unlimited depth:
+Only a read-only `view<T>` may point at another pointer. View stacks may nest
+to unlimited depth:
 
 ```franko
-ptr<ptr<int32>> a
-view<mview<ptr<int32>>> b
+view<ptr<int32>> a
+view<view<int32>> b
+view<mview<ptr<int32>>> c
 ```
 
-Stacks are ordinary pointer values. A local `ptr<ptr<T>>` may be
-downgraded to `view<ptr<T>>` at a call. This preserves stacked-pointer
-passing without letting a callee write a pointer into caller storage.
+Writable stacks are invalid in every type position:
+
+```franko
+ptr<ptr<int32>> a        // invalid
+ptr<view<int32>> b       // invalid
+ptr<mview<int32>> c      // invalid
+mview<ptr<int32>> d      // invalid
+mview<view<int32>> e     // invalid
+mview<mview<int32>> f    // invalid
+view<ptr<ptr<int32>>> g  // invalid: the inner stack is writable
+```
+
+The rule exists because a writable pointer-to-pointer would let a callee
+replace a pointer in caller storage. Passing a pointer to a callee can still
+be read-only through `view<ptr<T>>`.
 
 A pointer may refer to a struct, array, or tuple only when that aggregate
 contains no pointers.
@@ -131,8 +144,8 @@ struct Bad {
 [int32, 4] b            // valid: no pointers
 (view<int32>, int32) p  // invalid: tuple element is a pointer
 ptr<[ptr<int32>]> q     // invalid: referent aggregate contains a pointer
-ptr<ptr<int32>> ok      // valid: pointer stack
 view<ptr<int32>> vok    // valid: read-only pointer to a pointer
+view<view<int32>> vvok  // valid: read-only view stack
 ```
 
 Use a dynamic array with a separate length, or a pool index from
@@ -265,18 +278,21 @@ non-pointer element storage.
 
 ## 26.9 Pointer Globals
 
-Only read-only pointer globals are allowed:
+Only read-only pointer globals are allowed, and every global must declare
+`const`:
 
-- `view<T>` globals are allowed.
+- `const view<T>` globals are allowed, including read-only stacks such as
+  `const view<ptr<T>>`.
 - `ptr<T>` globals are rejected.
 - `mview<T>` globals are rejected.
 
 ```franko
-view<[byte, 5]> greeting = "hello"   // valid: read-only global view
-view<[int32, 3]> numbers = [1, 2, 3] // valid
+const view<[byte, 5]> greeting = "hello"   // valid: read-only global view
+const view<[int32, 3]> numbers = [1, 2, 3] // valid
+const view<ptr<int32>> slot = null         // valid: read-only stack
 
-ptr<int32> p                        // invalid as a global
-mview<[byte]> m                     // invalid as a global
+const ptr<int32> p                        // invalid as a global
+const mview<[byte]> m                     // invalid as a global
 ```
 
 A `view` global provides read-only access without exposing mutable
@@ -299,11 +315,12 @@ func bad() -> view<[byte]> {   // invalid: pointer return
 }
 ```
 
-Writable pointer-to-pointer parameters are forbidden:
+Writable pointer-to-pointer parameters are forbidden by the same rule that
+applies to every type position:
 
 - `ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`;
 - `mview<ptr<T>>`, `mview<view<T>>`, `mview<mview<T>>`;
-- any equivalent nested form.
+- any equivalent nested form, including inside `view<...>`.
 
 Read-only pointer-to-pointer parameters are allowed:
 
@@ -320,9 +337,9 @@ func write(ptr<ptr<int32>> p) -> void {  // invalid
 ```
 
 Pointer values may flow into a callee and downward, but cannot flow back
-up through returns, aggregates, mutable globals, or writable pointer
-out-parameters. To produce aggregate or buffer output, write through an
-out-parameter that points at non-pointer storage.
+up through returns, aggregates, or mutable globals. To produce aggregate or
+buffer output, write through an out-parameter that points at non-pointer
+storage.
 
 ## 26.11 Permission Propagation (Nested Types)
 

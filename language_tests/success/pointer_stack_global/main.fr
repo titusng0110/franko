@@ -1,0 +1,14 @@
+import "franko/stdio"
+
+// ============================================================
+// LANGUAGE TEST: const read-only pointer-stack global
+// ============================================================
+// A const view<ptr<T>> global is allowed and null-initialized.
+// ============================================================
+
+const view<ptr<int32>> G = null
+
+func main() -> int32 {
+    stdout(G == null)
+    return 0
+}

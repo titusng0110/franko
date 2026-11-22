@@ -13,7 +13,7 @@ struct Conf {
     int64 label
 }
 
-Conf g;
+const Conf g;
 
 func main() -> int32 {
     // Fields with defaults print their defaults.

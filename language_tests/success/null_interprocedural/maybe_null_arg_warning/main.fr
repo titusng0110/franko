@@ -1,6 +1,6 @@
 import "franko/stdio"
 
-int32 C = 1
+const int32 C = 1
 
 func deref(ptr<int32> p) -> int32 {
     return $(p)

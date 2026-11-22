@@ -12,7 +12,6 @@ public final class DanglingPointerChecker {
     private DanglingPointerState state;
     private MemoryDataflowDriver driver;
 
-    private long[] addressTaken;
     private long[] reportedDerefSites;
     private long[] reportedUseSites;
 
@@ -60,14 +59,12 @@ public final class DanglingPointerChecker {
         if (context == null || context.root != root) {
             context = MemoryAnalysisContext.build(root);
             state = null;
-            addressTaken = null;
             reportedDerefSites = null;
             reportedUseSites = null;
         }
 
         if (state == null) {
             state = new DanglingPointerState(context);
-            addressTaken = new long[Math.max(1, (context.pointerVariableCount + 63) >>> 6)];
             reportedDerefSites = new long[Math.max(1, (context.siteCount + 63) >>> 6)];
             reportedUseSites = new long[Math.max(1, (context.siteCount + 63) >>> 6)];
         }
@@ -84,7 +81,6 @@ public final class DanglingPointerChecker {
         public void beginFunction(int functionId) {
             state.setFunction(functionId);
             state.reset();
-            Arrays.fill(addressTaken, 0L);
             Arrays.fill(reportedDerefSites, 0L);
             Arrays.fill(reportedUseSites, 0L);
             suppressed = false;
@@ -221,17 +217,6 @@ public final class DanglingPointerChecker {
                 if (pointerIndex >= 0) {
                     state.setPointer(pointerIndex, value);
                 }
-
-                return;
-            }
-
-            if (node.target.kind == SastKind.DEREF) {
-                DanglingOrigin cells = valueOrigins(node.target.expr);
-                int cell = exactlyOnePointerCell(cells);
-
-                if (cell >= 0) {
-                    state.setPointer(cell, value);
-                }
             }
         }
 
@@ -309,9 +294,6 @@ public final class DanglingPointerChecker {
 
             if (expression.kind == SastKind.GET_PTR) {
                 checkExpr(expression.target);
-
-                markAddressTaken(expression);
-
                 return;
             }
 
@@ -395,35 +377,6 @@ public final class DanglingPointerChecker {
                             + " after its scope ended",
                             "dangling.use"
                     );
-                }
-            }
-        }
-
-        private void markAddressTaken(SastNode node) {
-            PtrPermission permission =
-                    PointerPermissions.pointerPermission(node.type);
-
-            if (permission == PtrPermission.READ_ONLY) {
-                return;
-            }
-
-            DanglingOrigin storage = storageOrigins(node.target);
-
-            for (int word = 0; word < state.varWords; word++) {
-                long bits = storage.frame[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int variableId = (word << 6) + bit;
-                    int pointerIndex =
-                            state.pointerIndexByVariableId(variableId);
-
-                    if (pointerIndex >= 0) {
-                        addressTaken[pointerIndex >>> 6]
-                                |= 1L << (pointerIndex & 63);
-                    }
-
-                    bits &= bits - 1;
                 }
             }
         }
@@ -654,45 +607,6 @@ public final class DanglingPointerChecker {
             for (SastNode argument : call.args) {
                 checkUseLiveness(argument, call);
             }
-
-            invalidateForCall(call);
-        }
-
-        private void invalidateForCall(SastNode call) {
-            for (int word = 0; word < addressTaken.length; word++) {
-                long bits = addressTaken[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int pointerIndex = (word << 6) + bit;
-                    state.setPointer(pointerIndex, originUnknown());
-                    bits &= bits - 1;
-                }
-            }
-
-            for (SastNode argument : call.args) {
-                DanglingOrigin origins = valueOrigins(argument);
-                invalidateCells(origins);
-            }
-        }
-
-        private void invalidateCells(DanglingOrigin origins) {
-            for (int word = 0; word < state.varWords; word++) {
-                long bits = origins.frame[word] | origins.global[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int variableId = (word << 6) + bit;
-                    int pointerIndex =
-                            state.pointerIndexByVariableId(variableId);
-
-                    if (pointerIndex >= 0) {
-                        state.setPointer(pointerIndex, originUnknown());
-                    }
-
-                    bits &= bits - 1;
-                }
-            }
         }
 
         private DanglingOrigin storageOrigins(SastNode expression) {
@@ -791,33 +705,6 @@ public final class DanglingPointerChecker {
             }
 
             return result == null ? originEmpty() : result;
-        }
-
-        private int exactlyOnePointerCell(DanglingOrigin cells) {
-            int found = -1;
-
-            for (int word = 0; word < state.varWords; word++) {
-                long bits = cells.frame[word] | cells.global[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int variableId = (word << 6) + bit;
-                    int pointerIndex =
-                            state.pointerIndexByVariableId(variableId);
-
-                    if (pointerIndex >= 0) {
-                        if (found >= 0) {
-                            return -1;
-                        }
-
-                        found = pointerIndex;
-                    }
-
-                    bits &= bits - 1;
-                }
-            }
-
-            return found;
         }
 
         private boolean addBit(long[] bits, int index) {

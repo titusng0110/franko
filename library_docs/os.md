@@ -113,8 +113,8 @@ bridge calls `::read`, `::write`, and `::clock_gettime` from
 for Windows too.
 
 ```franko
-int32 CLOCK_REALTIME = 0
-int32 CLOCK_MONOTONIC = 1    // 6 on macOS
+const int32 CLOCK_REALTIME = 0
+const int32 CLOCK_MONOTONIC = 1    // 6 on macOS
 ```
 
 ### os::posix::read

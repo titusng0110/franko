@@ -9,7 +9,8 @@ Franko is a small statically typed language with:
 - tuple element access using `t.element` or `t._0` (see [Tuples](29-tuples.md));
 - dynamic arrays;
 - static arrays;
-- typed pointers using `ptr<T>`, `mview<T>`, and `view<T>`;
+- typed pointers using `ptr<T>`, `mview<T>`, and `view<T>`, where only
+  `view<T>` may point at another pointer;
 - explicit pointer operations:
   - `ptr(...)`, `mview(...)`, and `view(...)`;
   - `$(...)`;
@@ -25,11 +26,11 @@ Franko is a small statically typed language with:
   [Functions](19-functions.md));
 - struct methods with explicit `self` receivers (`ptr<X> self`, `mview<X> self`, `view<X> self`, see [Methods](28-methods.md));
 - `void` and non-`void` return types;
-- global variable declarations, which are always implicitly `const`,
+- global variable declarations, which must be declared `const`,
   read-only, and limited to passable-by-value types;
 - global function declarations;
 - `const` storage on locals and parameters for passable-by-value types
-  (globals are implicitly const; see [Declarations](18-declarations.md));
+  (globals must declare `const` explicitly; see [Declarations](18-declarations.md));
 - assignment;
 - blocks;
 - `if`;

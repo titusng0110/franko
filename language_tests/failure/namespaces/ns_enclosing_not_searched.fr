@@ -5,7 +5,7 @@ import "franko/stdio"
 // namespace, then the global namespace. Enclosing namespaces are
 // not searched, so `v` declared in `a` is not visible inside `a::b`.
 namespace a {
-    int32 v = 10
+    const int32 v = 10
 
     namespace b {
         func get() -> int32 {

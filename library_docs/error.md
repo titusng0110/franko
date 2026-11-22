@@ -92,8 +92,11 @@ func main() -> int32 {
 A null reason panics with the bridge's fixed message:
 
 ```franko
-view<[byte]> reason = null
-std::panic(reason)   // Franko runtime panic: std::panic: null reason
+func main() -> int32 {
+    const view<[byte]> reason = null
+    std::panic(reason)   // Franko runtime panic: std::panic: null reason
+    return 0
+}
 ```
 
 ## Tests

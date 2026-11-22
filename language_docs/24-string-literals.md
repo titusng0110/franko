@@ -165,7 +165,7 @@ A `view` global may be initialized with a string expression, including
 a folded concatenation (`ptr` and `mview` globals are rejected):
 
 ```franko
-view<[byte, 5]> GREETING = "he" + "llo";
+const view<[byte, 5]> GREETING = "he" + "llo";
 
 func main() -> int32 {
     stdout($(GREETING).length());   // 5
@@ -173,7 +173,7 @@ func main() -> int32 {
 }
 ```
 
-The global is implicitly const and the view is read-only. A non-pointer
+The global must declare `const` and the view is read-only. A non-pointer
 global cannot hold a string view; global variables must be value-assignable.
 
 ## 24.7 Empty Strings

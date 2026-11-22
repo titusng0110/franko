@@ -529,6 +529,23 @@ final class CompileTimeIntrinsics {
     }
 
     private SastType resolveTypeOrValueArgument(AstNode arg, String name) {
+        SastType type = resolveTypeOrValueArgumentRaw(arg, name);
+
+        if (type == null) {
+            return null;
+        }
+
+        if (!typeChecker.ensureNoWritablePointerStack(
+                type,
+                "Argument of '#" + name + "'"
+        )) {
+            return null;
+        }
+
+        return type;
+    }
+
+    private SastType resolveTypeOrValueArgumentRaw(AstNode arg, String name) {
         if (arg.kind == AstKind.VAR) {
             Symbol symbol = ctx.resolve(arg.name);
 

@@ -2,9 +2,9 @@
 // A global constant initializer must be a constant expression (doc 11.4):
 // referencing another global variable is not a constant, so the
 // initializer is rejected.
-int32 base = 5
+const int32 base = 5
 
-int32 derived = base + 1
+const int32 derived = base + 1
 
 func main() -> int32 {
     return 0

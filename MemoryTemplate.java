@@ -17,17 +17,16 @@ final class MemoryTemplate {
 }
 
 final class MemoryTemplateRegistry {
-    private static final int PARAM_STRIDE = 10;
+    private static final int PARAM_STRIDE = 9;
     private static final int VALUE_ANY = 0;
     private static final int VALUE_NONNULL = 1;
     private static final int VALUE_NULL = 2;
     private static final int POINTEE_ANY = 3;
     private static final int POINTEE_NONNULL = 4;
     private static final int POINTEE_NULL = 5;
-    private static final int CELL = 6;
-    private static final int ELEMENT_OF = 7;
-    private static final int ALIAS_OF_POINTER = 8;
-    private static final int WHOLE_ARRAY = 9;
+    private static final int ELEMENT_OF = 6;
+    private static final int ALIAS_OF_POINTER = 7;
+    private static final int WHOLE_ARRAY = 8;
 
     final int paramCount;
     final int globalCount;
@@ -37,7 +36,6 @@ final class MemoryTemplateRegistry {
     final int globalBase;
     final int localBase;
     final int localElementBase;
-    final int globalCellBase;
     final int templateCount;
     final int words;
 
@@ -53,8 +51,7 @@ final class MemoryTemplateRegistry {
         this.globalBase = paramBase + paramCount * PARAM_STRIDE;
         this.localBase = globalBase + globalCount;
         this.localElementBase = localBase + variableCount;
-        this.globalCellBase = localElementBase + variableCount;
-        this.templateCount = globalCellBase + globalCount;
+        this.templateCount = localElementBase + variableCount;
         this.words = Math.max(1, (templateCount + 63) >>> 6);
     }
 
@@ -82,10 +79,6 @@ final class MemoryTemplateRegistry {
         return paramBase + param * PARAM_STRIDE + POINTEE_NULL;
     }
 
-    int paramCell(int param) {
-        return paramBase + param * PARAM_STRIDE + CELL;
-    }
-
     int elementOf(int param) {
         return paramBase + param * PARAM_STRIDE + ELEMENT_OF;
     }
@@ -108,10 +101,6 @@ final class MemoryTemplateRegistry {
 
     int localElement(int variableId) {
         return localElementBase + variableId;
-    }
-
-    int globalCell(int globalIndex) {
-        return globalCellBase + globalIndex;
     }
 
     int paramOfValue(int template) {
@@ -146,16 +135,6 @@ final class MemoryTemplateRegistry {
         }
 
         return offset / PARAM_STRIDE;
-    }
-
-    int paramOfCell(int template) {
-        int offset = template - paramBase;
-
-        if (offset < 0 || offset >= paramCount * PARAM_STRIDE) {
-            return -1;
-        }
-
-        return offset % PARAM_STRIDE == CELL ? offset / PARAM_STRIDE : -1;
     }
 
     int paramOfElement(int template) {
@@ -235,11 +214,6 @@ final class MemoryTemplateRegistry {
     int variableOfLocalElement(int template) {
         int offset = template - localElementBase;
         return offset >= 0 && offset < variableCount ? offset : -1;
-    }
-
-    int globalIndexOfCell(int template) {
-        int offset = template - globalCellBase;
-        return offset >= 0 && offset < globalCount ? offset : -1;
     }
 
     long[] newSet() {

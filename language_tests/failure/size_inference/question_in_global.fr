@@ -1,6 +1,6 @@
 // Failure fixture: size_inference/question_in_global
 // `?` is not allowed for globals.
-[int32, ?] g;
+const [int32, ?] g;
 func main() -> int32 {
     return 0;
 }

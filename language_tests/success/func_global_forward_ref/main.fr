@@ -15,7 +15,7 @@ func main() -> int32 {
     return 0
 }
 
-int32 later_global = 41
+const int32 later_global = 41
 
 func later_func(int32 v) -> int32 {
     return v * 2

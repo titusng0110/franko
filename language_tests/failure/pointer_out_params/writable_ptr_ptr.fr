@@ -1,7 +1,0 @@
-func bad(ptr<ptr<int32>> p) -> void {
-    return
-}
-
-func main() -> int32 {
-    return 0
-}

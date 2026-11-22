@@ -1,1 +1,0 @@
-Global variable initializer has type 'view<int32>', expected 'ptr<int32>'

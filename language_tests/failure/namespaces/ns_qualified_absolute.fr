@@ -7,7 +7,7 @@ import "franko/stdio"
 namespace a {
     namespace b {
         namespace c {
-            int32 w = 5
+            const int32 w = 5
         }
     }
     func read() -> int32 {

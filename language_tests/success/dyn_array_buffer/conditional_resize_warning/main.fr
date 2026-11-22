@@ -1,6 +1,6 @@
 import "franko/stdio"
 
-int32 C = 0
+const int32 C = 0
 
 func main() -> int32 {
     [int32] d

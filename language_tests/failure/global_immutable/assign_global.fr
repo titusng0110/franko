@@ -1,7 +1,7 @@
 // Failure fixture: global_immutable/assign_global
-// Global variables are implicitly const; assigning one is rejected even
-// without the const keyword.
-int32 G = 1
+// Global variables must be declared const and cannot be assigned after
+// their declaration.
+const int32 G = 1
 
 func main() -> int32 {
     G = 2

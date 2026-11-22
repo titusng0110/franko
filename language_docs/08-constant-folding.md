@@ -45,7 +45,7 @@ Integer overflow is not applied during evaluation. Range checking happens
 when the value is used in a concrete type context:
 
 ```franko
-int8 g = 300;   // evaluated to 300, then rejected: does not fit in int8
+const int8 g = 300;   // evaluated to 300, then rejected: does not fit in int8
 ```
 
 A shift whose constant right operand is negative cannot be evaluated; it

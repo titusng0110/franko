@@ -3,7 +3,7 @@ struct Literal {
     int32 x
 }
 
-Literal global_lit { x = 1 }
+const Literal global_lit { x = 1 }
 
 func main() -> int32 {
     return 0

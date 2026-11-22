@@ -3,7 +3,7 @@ import "franko/stdio"
 // Runtime fixture: intrinsics/memchr_uninit
 // The array is only possibly initialized, so the checker reports a warning
 // and the runtime still aborts on the uninitialized search.
-int32 C = 0
+const int32 C = 0
 
 func search(ptr<[byte]> p) -> uint32 {
     return $(p).memchr(0)

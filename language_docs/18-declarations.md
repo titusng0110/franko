@@ -56,15 +56,17 @@ qualified name, not the rules.
 
 Global rules:
 
-- **Every global is implicitly `const`.** The `const` keyword is accepted
-  but redundant. A global cannot be assigned, compound-assigned,
-  incremented, or written through a field or element access.
+- **Every global must declare `const`.** A source global without the
+  `const` keyword is rejected. A global cannot be assigned,
+  compound-assigned, incremented, or written through a field or element
+  access.
 - **The type must be passable by value:** a primitive integer, an enum, a
   pointer (`ptr<T>`, `mview<T>`, `view<T>`), or a struct/tuple with no
   pointer or array members. Arrays, dynamic arrays, and aggregates with
   pointer or array members cannot be globals.
-- **Only read-only pointer globals are allowed:** `view<T>` globals are
-  allowed; `ptr<T>` and `mview<T>` globals are rejected.
+- **Only read-only pointer globals are allowed:** `const view<T>` globals
+  are allowed, including read-only stacks such as `const view<ptr<T>> G`.
+  `ptr<T>` and `mview<T>` globals are rejected.
 - A global is initialized once before `main` and never mutated after that.
 - `ptr(global)` and `mview(global)` are rejected; `view(global)`
   is allowed. A global `view` therefore provides read-only access without
@@ -100,17 +102,18 @@ struct Point {
 
 enum<uint8> Mode { idle = 5, active = 9 }
 
-int32 G = 7
-Mode mode = Mode::active
-Point origin = Point { x = 1 }          // y = 5
-Point blank                             // x = 0, y = 5
-(int32, int32) pair = (int32, int32) { 4 }   // _0 = 4, _1 = 0
-view<int32> g_view = view(G)
-view<[byte, 5]> greeting = "hello"
-view<[int32, 3]> numbers = [1, 2, 3]
+const int32 G = 7
+const Mode mode = Mode::active
+const Point origin = Point { x = 1 }          // y = 5
+const Point blank                             // x = 0, y = 5
+const (int32, int32) pair = (int32, int32) { 4 }   // _0 = 4, _1 = 0
+const view<int32> g_view = view(G)
+const view<[byte, 5]> greeting = "hello"
+const view<[int32, 3]> numbers = [1, 2, 3]
+const view<ptr<int32>> pointer_slot = null
 
 namespace util {
-    int32 offset = 100                  // namespace global, same rules
+    const int32 offset = 100            // namespace global, same rules
 }
 ```
 
@@ -122,9 +125,9 @@ scope. Calls, casts, dereferences, indexing, member reads, and reads of
 other variables are compile errors:
 
 ```franko
-int32 a = otherGlobal               // invalid: reads a runtime global
-Point p = Point { x = readInput() } // invalid: runtime call
-int32 b = cast<int32>(someValue)    // invalid: runtime cast
+const int32 a = otherGlobal               // invalid: reads a runtime global
+const Point p = Point { x = readInput() } // invalid: runtime call
+const int32 b = cast<int32>(someValue)    // invalid: runtime cast
 ```
 
 Executable statements are not allowed at global scope.
@@ -227,10 +230,10 @@ The rules:
    `const` is not part of overload identity: `f(const int32)` and
    `f(int32)` are duplicate declarations. A method's `self` slot is always
    implicitly const; writing `const self` is allowed but redundant.
-8. **Every global is implicitly const.** The `const` keyword is optional
-   and redundant on globals. Globals use the static initializer forms in
+8. **Every global must declare `const`.** The `const` keyword is required
+   on source globals. Globals use the static initializer forms in
    [Global Variable Declarations](#184-global-variable-declarations) and
    cannot be assigned from any function. Namespace variables follow the
-   same rule.
+   same rule. Compiler-synthesized literal globals are exempt.
 
 `#is_passable_by_value` is exactly the type predicate `const` requires.

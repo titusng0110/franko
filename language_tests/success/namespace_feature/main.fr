@@ -28,7 +28,7 @@ struct Base {
 // Unqualified inside namespace math: math::scale shadows nothing, and
 // Base resolves via the global fallback.
 namespace math {
-    int32 scale = 3
+    const int32 scale = 3
 
     struct Scaled {
         Base base
@@ -51,7 +51,7 @@ namespace other {
     }
 }
 
-int32 shared_seed = 5
+const int32 shared_seed = 5
 
 func main() -> int32 {
     // Qualified struct type at global scope.

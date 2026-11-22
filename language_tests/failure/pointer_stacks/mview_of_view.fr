@@ -1,0 +1,4 @@
+func main() -> int32 {
+    mview<view<int32>> p
+    return 0
+}

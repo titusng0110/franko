@@ -3,7 +3,7 @@ struct Point {
     int32 y
 }
 
-Point origin
+const Point origin
 
 func main() -> int32 {
     origin.x = 1

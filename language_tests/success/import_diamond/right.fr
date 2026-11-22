@@ -2,7 +2,7 @@
 
 import "shared"
 
-int32 right_base = 3
+const int32 right_base = 3
 
 func right_value() -> int32 {
     return right_base * shared_value

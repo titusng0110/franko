@@ -22,15 +22,18 @@ struct Node {
     uint32 parent = 0xFFFFFFFF
 }
 
-[Node] nodes
-std::NextAllocator pool
-const uint32 NIL = 0xFFFFFFFF
-uint32 root = 0xFFFFFFFF
+struct State {
+    [Node] nodes
+    std::NextAllocator pool
+    uint32 root = 0xFFFFFFFF
+    int32 prev = 0
+    uint32 count = 0
+    int64 sum = 0
+    int32 bad = 0
+}
 
-int32 gPrev = 0
-uint32 gCount = 0
-int64 gSum = 0
-int32 gBad = 0
+const uint32 NIL = 0xFFFFFFFF
+
 
 func keyAt(const int32 i) -> int32 {
     if (i % 2 == 0) {
@@ -39,116 +42,116 @@ func keyAt(const int32 i) -> int32 {
     return 1000000 - i / 2
 }
 
-func isBlack(uint32 n) -> byte {
+func isBlack(ptr<State> s, uint32 n) -> byte {
     if (n == NIL) {
         return 1
     }
-    if (nodes[n].red == 0) {
+    if ($(s).nodes[n].red == 0) {
         return 1
     }
     return 0
 }
 
-func rotateLeft(uint32 x) -> void {
+func rotateLeft(ptr<State> s, uint32 x) -> void {
     if (x == NIL) {
         return
     }
-    uint32 y = nodes[x].right
+    uint32 y = $(s).nodes[x].right
     if (y == NIL) {
         return
     }
-    nodes[x].right = nodes[y].left
-    if (nodes[y].left != NIL) {
-        nodes[nodes[y].left].parent = x
+    $(s).nodes[x].right = $(s).nodes[y].left
+    if ($(s).nodes[y].left != NIL) {
+        $(s).nodes[$(s).nodes[y].left].parent = x
     }
-    nodes[y].parent = nodes[x].parent
-    if (nodes[x].parent == NIL) {
-        root = y
+    $(s).nodes[y].parent = $(s).nodes[x].parent
+    if ($(s).nodes[x].parent == NIL) {
+        $(s).root = y
     } else {
-        if (x == nodes[nodes[x].parent].left) {
-            nodes[nodes[x].parent].left = y
+        if (x == $(s).nodes[$(s).nodes[x].parent].left) {
+            $(s).nodes[$(s).nodes[x].parent].left = y
         } else {
-            nodes[nodes[x].parent].right = y
+            $(s).nodes[$(s).nodes[x].parent].right = y
         }
     }
-    nodes[y].left = x
-    nodes[x].parent = y
+    $(s).nodes[y].left = x
+    $(s).nodes[x].parent = y
     return
 }
 
-func rotateRight(uint32 x) -> void {
+func rotateRight(ptr<State> s, uint32 x) -> void {
     if (x == NIL) {
         return
     }
-    uint32 y = nodes[x].left
+    uint32 y = $(s).nodes[x].left
     if (y == NIL) {
         return
     }
-    nodes[x].left = nodes[y].right
-    if (nodes[y].right != NIL) {
-        nodes[nodes[y].right].parent = x
+    $(s).nodes[x].left = $(s).nodes[y].right
+    if ($(s).nodes[y].right != NIL) {
+        $(s).nodes[$(s).nodes[y].right].parent = x
     }
-    nodes[y].parent = nodes[x].parent
-    if (nodes[x].parent == NIL) {
-        root = y
+    $(s).nodes[y].parent = $(s).nodes[x].parent
+    if ($(s).nodes[x].parent == NIL) {
+        $(s).root = y
     } else {
-        if (x == nodes[nodes[x].parent].right) {
-            nodes[nodes[x].parent].right = y
+        if (x == $(s).nodes[$(s).nodes[x].parent].right) {
+            $(s).nodes[$(s).nodes[x].parent].right = y
         } else {
-            nodes[nodes[x].parent].left = y
+            $(s).nodes[$(s).nodes[x].parent].left = y
         }
     }
-    nodes[y].right = x
-    nodes[x].parent = y
+    $(s).nodes[y].right = x
+    $(s).nodes[x].parent = y
     return
 }
 
-func insertFixup(uint32 z) -> void {
-    while ((z != root) && (nodes[nodes[z].parent].red != 0)) {
-        if (nodes[z].parent == nodes[nodes[nodes[z].parent].parent].left) {
-            uint32 aunt = nodes[nodes[nodes[z].parent].parent].right
-            if (isBlack(aunt) == 0) {
-                nodes[nodes[z].parent].red = 0
-                nodes[aunt].red = 0
-                nodes[nodes[nodes[z].parent].parent].red = 1
-                z = nodes[nodes[z].parent].parent
+func insertFixup(ptr<State> s, uint32 z) -> void {
+    while ((z != $(s).root) && ($(s).nodes[$(s).nodes[z].parent].red != 0)) {
+        if ($(s).nodes[z].parent == $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].left) {
+            uint32 aunt = $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].right
+            if (isBlack(s, aunt) == 0) {
+                $(s).nodes[$(s).nodes[z].parent].red = 0
+                $(s).nodes[aunt].red = 0
+                $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].red = 1
+                z = $(s).nodes[$(s).nodes[z].parent].parent
             } else {
-                if (z == nodes[nodes[z].parent].right) {
-                    z = nodes[z].parent
-                    rotateLeft(z)
+                if (z == $(s).nodes[$(s).nodes[z].parent].right) {
+                    z = $(s).nodes[z].parent
+                    rotateLeft(s, z)
                 }
-                nodes[nodes[z].parent].red = 0
-                nodes[nodes[nodes[z].parent].parent].red = 1
-                rotateRight(nodes[nodes[z].parent].parent)
+                $(s).nodes[$(s).nodes[z].parent].red = 0
+                $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].red = 1
+                rotateRight(s, $(s).nodes[$(s).nodes[z].parent].parent)
             }
         } else {
-            uint32 aunt2 = nodes[nodes[nodes[z].parent].parent].left
-            if (isBlack(aunt2) == 0) {
-                nodes[nodes[z].parent].red = 0
-                nodes[aunt2].red = 0
-                nodes[nodes[nodes[z].parent].parent].red = 1
-                z = nodes[nodes[z].parent].parent
+            uint32 aunt2 = $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].left
+            if (isBlack(s, aunt2) == 0) {
+                $(s).nodes[$(s).nodes[z].parent].red = 0
+                $(s).nodes[aunt2].red = 0
+                $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].red = 1
+                z = $(s).nodes[$(s).nodes[z].parent].parent
             } else {
-                if (z == nodes[nodes[z].parent].left) {
-                    z = nodes[z].parent
-                    rotateRight(z)
+                if (z == $(s).nodes[$(s).nodes[z].parent].left) {
+                    z = $(s).nodes[z].parent
+                    rotateRight(s, z)
                 }
-                nodes[nodes[z].parent].red = 0
-                nodes[nodes[nodes[z].parent].parent].red = 1
-                rotateLeft(nodes[nodes[z].parent].parent)
+                $(s).nodes[$(s).nodes[z].parent].red = 0
+                $(s).nodes[$(s).nodes[$(s).nodes[z].parent].parent].red = 1
+                rotateLeft(s, $(s).nodes[$(s).nodes[z].parent].parent)
             }
         }
     }
-    if (root != NIL) {
-        nodes[root].red = 0
+    if ($(s).root != NIL) {
+        $(s).nodes[$(s).root].red = 0
     }
     return
 }
 
-func rbInsert(int32 key) -> void {
-    (uint32 idx, int32 err) allocated = pool.new_index()
+func rbInsert(ptr<State> s, int32 key) -> void {
+    (uint32 idx, int32 err) allocated = $(s).pool.new_index()
     uint32 z = allocated.idx
-    nodes[z] = Node {
+    $(s).nodes[z] = Node {
         key = key,
         red = 1,
         left = NIL,
@@ -157,234 +160,234 @@ func rbInsert(int32 key) -> void {
     }
 
     uint32 y = NIL
-    uint32 x = root
+    uint32 x = $(s).root
     while (x != NIL) {
         y = x
-        if (nodes[z].key < nodes[x].key) {
-            x = nodes[x].left
+        if ($(s).nodes[z].key < $(s).nodes[x].key) {
+            x = $(s).nodes[x].left
         } else {
-            x = nodes[x].right
+            x = $(s).nodes[x].right
         }
     }
 
-    nodes[z].parent = y
+    $(s).nodes[z].parent = y
     if (y == NIL) {
-        root = z
+        $(s).root = z
     } else {
-        if (nodes[z].key < nodes[y].key) {
-            nodes[y].left = z
+        if ($(s).nodes[z].key < $(s).nodes[y].key) {
+            $(s).nodes[y].left = z
         } else {
-            nodes[y].right = z
+            $(s).nodes[y].right = z
         }
     }
 
-    insertFixup(z)
+    insertFixup(s, z)
     return
 }
 
-func transplant(uint32 u, const uint32 v) -> void {
-    uint32 up = nodes[u].parent
+func transplant(ptr<State> s, uint32 u, const uint32 v) -> void {
+    uint32 up = $(s).nodes[u].parent
     if (up == NIL) {
-        root = v
+        $(s).root = v
     } else {
-        if (u == nodes[up].left) {
-            nodes[up].left = v
+        if (u == $(s).nodes[up].left) {
+            $(s).nodes[up].left = v
         } else {
-            nodes[up].right = v
+            $(s).nodes[up].right = v
         }
     }
     if (v != NIL) {
-        nodes[v].parent = up
+        $(s).nodes[v].parent = up
     }
     return
 }
 
-func minNode(uint32 n) -> uint32 {
-    while (nodes[n].left != NIL) {
-        n = nodes[n].left
+func minNode(ptr<State> s, uint32 n) -> uint32 {
+    while ($(s).nodes[n].left != NIL) {
+        n = $(s).nodes[n].left
     }
     return n
 }
 
-func deleteFixup(uint32 x, uint32 p) -> void {
-    while ((x != root) && (isBlack(x) != 0)) {
-        if (x == nodes[p].left) {
-            uint32 w = nodes[p].right
+func deleteFixup(ptr<State> s, uint32 x, uint32 p) -> void {
+    while ((x != $(s).root) && (isBlack(s, x) != 0)) {
+        if (x == $(s).nodes[p].left) {
+            uint32 w = $(s).nodes[p].right
             uint32 wl = NIL
             uint32 wr = NIL
             if (w != NIL) {
-                wl = nodes[w].left
-                wr = nodes[w].right
+                wl = $(s).nodes[w].left
+                wr = $(s).nodes[w].right
             }
-            if (isBlack(w) == 0) {
-                nodes[w].red = 0
-                nodes[p].red = 1
-                rotateLeft(p)
-                w = nodes[p].right
+            if (isBlack(s, w) == 0) {
+                $(s).nodes[w].red = 0
+                $(s).nodes[p].red = 1
+                rotateLeft(s, p)
+                w = $(s).nodes[p].right
                 wl = NIL
                 wr = NIL
                 if (w != NIL) {
-                    wl = nodes[w].left
-                    wr = nodes[w].right
+                    wl = $(s).nodes[w].left
+                    wr = $(s).nodes[w].right
                 }
             }
-            if ((isBlack(wl) != 0) && (isBlack(wr) != 0)) {
+            if ((isBlack(s, wl) != 0) && (isBlack(s, wr) != 0)) {
                 if (w != NIL) {
-                    nodes[w].red = 1
+                    $(s).nodes[w].red = 1
                 }
                 x = p
-                p = nodes[x].parent
+                p = $(s).nodes[x].parent
             } else {
-                if (isBlack(wr) != 0) {
-                    nodes[wl].red = 0
-                    nodes[w].red = 1
-                    rotateRight(w)
-                    w = nodes[p].right
-                    wr = nodes[w].right
+                if (isBlack(s, wr) != 0) {
+                    $(s).nodes[wl].red = 0
+                    $(s).nodes[w].red = 1
+                    rotateRight(s, w)
+                    w = $(s).nodes[p].right
+                    wr = $(s).nodes[w].right
                 }
-                if (nodes[p].red != 0) {
-                    nodes[w].red = 1
+                if ($(s).nodes[p].red != 0) {
+                    $(s).nodes[w].red = 1
                 } else {
-                    nodes[w].red = 0
+                    $(s).nodes[w].red = 0
                 }
-                nodes[p].red = 0
-                nodes[wr].red = 0
-                rotateLeft(p)
-                x = root
+                $(s).nodes[p].red = 0
+                $(s).nodes[wr].red = 0
+                rotateLeft(s, p)
+                x = $(s).root
             }
         } else {
-            uint32 w2 = nodes[p].left
+            uint32 w2 = $(s).nodes[p].left
             uint32 wl2 = NIL
             uint32 wr2 = NIL
             if (w2 != NIL) {
-                wl2 = nodes[w2].left
-                wr2 = nodes[w2].right
+                wl2 = $(s).nodes[w2].left
+                wr2 = $(s).nodes[w2].right
             }
-            if (isBlack(w2) == 0) {
-                nodes[w2].red = 0
-                nodes[p].red = 1
-                rotateRight(p)
-                w2 = nodes[p].left
+            if (isBlack(s, w2) == 0) {
+                $(s).nodes[w2].red = 0
+                $(s).nodes[p].red = 1
+                rotateRight(s, p)
+                w2 = $(s).nodes[p].left
                 wl2 = NIL
                 wr2 = NIL
                 if (w2 != NIL) {
-                    wl2 = nodes[w2].left
-                    wr2 = nodes[w2].right
+                    wl2 = $(s).nodes[w2].left
+                    wr2 = $(s).nodes[w2].right
                 }
             }
-            if ((isBlack(wl2) != 0) && (isBlack(wr2) != 0)) {
+            if ((isBlack(s, wl2) != 0) && (isBlack(s, wr2) != 0)) {
                 if (w2 != NIL) {
-                    nodes[w2].red = 1
+                    $(s).nodes[w2].red = 1
                 }
                 x = p
-                p = nodes[x].parent
+                p = $(s).nodes[x].parent
             } else {
-                if (isBlack(wl2) != 0) {
-                    nodes[wr2].red = 0
-                    nodes[w2].red = 1
-                    rotateLeft(w2)
-                    w2 = nodes[p].left
-                    wl2 = nodes[w2].left
+                if (isBlack(s, wl2) != 0) {
+                    $(s).nodes[wr2].red = 0
+                    $(s).nodes[w2].red = 1
+                    rotateLeft(s, w2)
+                    w2 = $(s).nodes[p].left
+                    wl2 = $(s).nodes[w2].left
                 }
-                if (nodes[p].red != 0) {
-                    nodes[w2].red = 1
+                if ($(s).nodes[p].red != 0) {
+                    $(s).nodes[w2].red = 1
                 } else {
-                    nodes[w2].red = 0
+                    $(s).nodes[w2].red = 0
                 }
-                nodes[p].red = 0
-                nodes[wl2].red = 0
-                rotateRight(p)
-                x = root
+                $(s).nodes[p].red = 0
+                $(s).nodes[wl2].red = 0
+                rotateRight(s, p)
+                x = $(s).root
             }
         }
     }
     if (x != NIL) {
-        nodes[x].red = 0
+        $(s).nodes[x].red = 0
     }
     return
 }
 
-func deleteNode(const uint32 z) -> void {
+func deleteNode(ptr<State> s, const uint32 z) -> void {
     byte yWasBlack = 1
-    if (nodes[z].red != 0) {
+    if ($(s).nodes[z].red != 0) {
         yWasBlack = 0
     }
     uint32 x = NIL
     uint32 xParent = NIL
-    if (nodes[z].left == NIL) {
-        x = nodes[z].right
-        xParent = nodes[z].parent
-        transplant(z, nodes[z].right)
-        pool.free_index(z)
+    if ($(s).nodes[z].left == NIL) {
+        x = $(s).nodes[z].right
+        xParent = $(s).nodes[z].parent
+        transplant(s, z, $(s).nodes[z].right)
+        $(s).pool.free_index(z)
     } else {
-        if (nodes[z].right == NIL) {
-            x = nodes[z].left
-            xParent = nodes[z].parent
-            transplant(z, nodes[z].left)
-            pool.free_index(z)
+        if ($(s).nodes[z].right == NIL) {
+            x = $(s).nodes[z].left
+            xParent = $(s).nodes[z].parent
+            transplant(s, z, $(s).nodes[z].left)
+            $(s).pool.free_index(z)
         } else {
-            uint32 y = minNode(nodes[z].right)
+            uint32 y = minNode(s, $(s).nodes[z].right)
             yWasBlack = 1
-            if (nodes[y].red != 0) {
+            if ($(s).nodes[y].red != 0) {
                 yWasBlack = 0
             }
-            x = nodes[y].right
-            uint32 yParent = nodes[y].parent
+            x = $(s).nodes[y].right
+            uint32 yParent = $(s).nodes[y].parent
             if (yParent == z) {
                 xParent = y
             } else {
-                transplant(y, nodes[y].right)
-                nodes[y].right = nodes[z].right
-                nodes[nodes[z].right].parent = y
+                transplant(s, y, $(s).nodes[y].right)
+                $(s).nodes[y].right = $(s).nodes[z].right
+                $(s).nodes[$(s).nodes[z].right].parent = y
                 xParent = yParent
             }
-            transplant(z, y)
-            nodes[y].left = nodes[z].left
-            nodes[nodes[z].left].parent = y
-            if (nodes[z].red != 0) {
-                nodes[y].red = 1
+            transplant(s, z, y)
+            $(s).nodes[y].left = $(s).nodes[z].left
+            $(s).nodes[$(s).nodes[z].left].parent = y
+            if ($(s).nodes[z].red != 0) {
+                $(s).nodes[y].red = 1
             } else {
-                nodes[y].red = 0
+                $(s).nodes[y].red = 0
             }
-            pool.free_index(z)
+            $(s).pool.free_index(z)
         }
     }
     if (yWasBlack != 0) {
-        deleteFixup(x, xParent)
+        deleteFixup(s, x, xParent)
     }
     return
 }
 
-func rbDelete(const uint32 n, int32 key) -> uint32 {
+func rbDelete(ptr<State> s, const uint32 n, int32 key) -> uint32 {
     uint32 z = n
     while (z != NIL) {
-        if (key == nodes[z].key) {
-            deleteNode(z)
-            return root
+        if (key == $(s).nodes[z].key) {
+            deleteNode(s, z)
+            return $(s).root
         }
-        if (key < nodes[z].key) {
-            z = nodes[z].left
+        if (key < $(s).nodes[z].key) {
+            z = $(s).nodes[z].left
         } else {
-            z = nodes[z].right
+            z = $(s).nodes[z].right
         }
     }
-    return root
+    return $(s).root
 }
 
 // In-order audit: BST order, node count, key sum, red-red and
 // black-height consistency. Returns black-height, -1 on violation.
-func audit(uint32 n) -> int32 {
+func audit(ptr<State> s, uint32 n) -> int32 {
     if (n == NIL) {
         return 0
     }
-    int32 lh = audit(nodes[n].left)
-    if (nodes[n].key <= gPrev) {
-        gBad = 1
+    int32 lh = audit(s, $(s).nodes[n].left)
+    if ($(s).nodes[n].key <= $(s).prev) {
+        $(s).bad = 1
     }
-    gPrev = nodes[n].key
-    gCount = gCount + 1
-    gSum = gSum + cast<int64>(nodes[n].key)
-    int32 rh = audit(nodes[n].right)
+    $(s).prev = $(s).nodes[n].key
+    $(s).count = $(s).count + 1
+    $(s).sum = $(s).sum + cast<int64>($(s).nodes[n].key)
+    int32 rh = audit(s, $(s).nodes[n].right)
     if (lh < 0) {
         return -1
     }
@@ -394,14 +397,14 @@ func audit(uint32 n) -> int32 {
     if (lh != rh) {
         return -1
     }
-    if (nodes[n].red != 0) {
-        if (nodes[n].left != NIL) {
-            if (nodes[nodes[n].left].red != 0) {
+    if ($(s).nodes[n].red != 0) {
+        if ($(s).nodes[n].left != NIL) {
+            if ($(s).nodes[$(s).nodes[n].left].red != 0) {
                 return -1
             }
         }
-        if (nodes[n].right != NIL) {
-            if (nodes[nodes[n].right].red != 0) {
+        if ($(s).nodes[n].right != NIL) {
+            if ($(s).nodes[$(s).nodes[n].right].red != 0) {
                 return -1
             }
         }
@@ -411,40 +414,43 @@ func audit(uint32 n) -> int32 {
 }
 
 func main() -> int32 {
-    nodes.init(SIZE)
-    pool.init(SIZE)
+    State state
+    ptr<State> s = ptr(state)
+
+    $(s).nodes.init(SIZE)
+    $(s).pool.init(SIZE)
 
     int64 bench_start = std::mono_time()
     for (uint32 i = 0; i < SIZE; i = i + 1) {
-        rbInsert(keyAt(unsafe_cast<int32>(i)))
+        rbInsert(s, keyAt(unsafe_cast<int32>(i)))
     }
 
-    gPrev = -1000000
-    gCount = 0
-    gSum = 0
-    gBad = 0
-    int32 bh = audit(root)
-    stdout("count="); stdout(gCount)
-    stdout("sum="); stdout(gSum)
-    stdout("bad="); stdout(gBad)
+    $(s).prev = -1000000
+    $(s).count = 0
+    $(s).sum = 0
+    $(s).bad = 0
+    int32 bh = audit(s, $(s).root)
+    stdout("count="); stdout($(s).count)
+    stdout("sum="); stdout($(s).sum)
+    stdout("bad="); stdout($(s).bad)
     stdout("bh="); stdout(bh)
 
     for (uint32 i = 0; i < SIZE; i = i + 1) {
-        root = rbDelete(root, keyAt(unsafe_cast<int32>(i)))
+        $(s).root = rbDelete(s, $(s).root, keyAt(unsafe_cast<int32>(i)))
     }
 
     int64 elapsed_ns = std::mono_time() - bench_start
     stdout("elapsed_ns ", end = null)
     stdout(elapsed_ns)
     stdout("empty=")
-    if (root == NIL) {
+    if ($(s).root == NIL) {
         stdout(1)
     } else {
         stdout(0)
     }
-    stdout("used="); stdout(pool.used())
+    stdout("used="); stdout($(s).pool.used())
 
-    nodes.uninit()
-    pool.uninit()
+    $(s).nodes.uninit()
+    $(s).pool.uninit()
     return 0
 }

@@ -9,7 +9,7 @@ import "franko/stdio"
 // for it (see main.forbidden).
 // ============================================================
 
-view<[byte, 3]> global_value = [1, 2, 3]
+const view<[byte, 3]> global_value = [1, 2, 3]
 
 func main() -> int32 {
     stdout($(global_value).length());

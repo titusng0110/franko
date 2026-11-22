@@ -3,7 +3,7 @@
 
 import "a"
 
-int32 b_base = 40
+const int32 b_base = 40
 
 func b_value() -> int32 {
     return b_base + 2

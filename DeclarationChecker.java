@@ -34,12 +34,25 @@ public class DeclarationChecker {
         if (node.symbol.kind == SymbolKind.GLOBAL
                 && node.symbol.literalBytes == null
                 && node.symbol.literalValues == null
+                && !node.symbol.explicitConst) {
+            diagnostics.error("Global variable '"
+                + node.symbol.qualifiedName()
+                + "' must be declared const. Global storage is initialized"
+                + " once before main and never mutated, so the declaration"
+                + " must state const explicitly. Write 'const <type> "
+                + node.symbol.name
+                + " ...', or move mutable storage into a function.");
+        }
+
+        if (node.symbol.kind == SymbolKind.GLOBAL
+                && node.symbol.literalBytes == null
+                && node.symbol.literalValues == null
                 && !types.isPassableByValueType(node.symbol.type)) {
             diagnostics.error("Global variable '"
                 + node.symbol.qualifiedName()
                 + "' has type '"
                 + types.describeSafe(node.symbol.type)
-                + "'; global variables are implicitly const and must be"
+                + "'; global variables must be declared const and must be"
                 + " passable by value. Global storage is initialized once"
                 + " before main and never mutated, so it cannot hold an"
                 + " array or an aggregate with pointer or array members. Use a primitive,"
@@ -285,6 +298,10 @@ public class DeclarationChecker {
         }
 
         if (type.kind == SastTypeKind.PTR) {
+            if (!types.ensureNoWritablePointerStack(type, where)) {
+                return;
+            }
+
             if (!pointersAllowedHere) {
                 diagnostics.error(where
                         + " has type '"

@@ -21,11 +21,13 @@ aggregate value storage, recursively:
 - aggregates that are the referent of a pointer.
 
 There is no owned-versus-view distinction for aggregate membership: all
-three pointer permissions are rejected. A pointer referent may itself be a
-pointer to unlimited depth (pointer stacks such as `ptr<ptr<T>>` are
-ordinary values), but a pointer may refer to a struct, array, or tuple
-only when that aggregate contains no pointers. This is a type-validity
-error; see
+three pointer permissions are rejected. Only a read-only `view<T>` may point
+at another pointer, and `view<T>` stacks may nest to unlimited depth
+(`view<ptr<T>>`, `view<view<T>>`, `view<view<ptr<T>>>`). Writable stacks
+(`ptr<ptr<T>>`, `ptr<view<T>>`, `ptr<mview<T>>`, `mview<ptr<T>>`,
+`mview<view<T>>`, `mview<mview<T>>`) are invalid in every type position. A
+pointer may refer to a struct, array, or tuple only when that aggregate
+contains no pointers. These are type-validity errors; see
 [Pointers Cannot Appear in Aggregates](26-pointers.md#264-pointers-cannot-appear-in-aggregates)
 and [Stacked Pointers](26-pointers.md#263-stacked-pointers).
 
@@ -47,8 +49,8 @@ Status st;
 ptr<int32> p;
 ptr<[int32]> ap;
 ptr<(int32, int32)> tp;
-ptr<ptr<int32>> pp;
 view<ptr<int32>> vp;
+view<view<int32>> vv;
 ```
 
 Invalid:
@@ -69,15 +71,22 @@ struct T { view<int32> v } // invalid: view field still banned
 ptr<[ptr<int32>]> p;       // invalid: referent aggregate contains a pointer
 ptr<[view<int32>]> q;      // invalid: referent aggregate contains a view
 ptr<(ptr<int32>, int32)> r; // invalid: referent tuple contains a pointer
+ptr<ptr<int32>> pp;         // invalid: writable pointer-to-pointer
+ptr<view<int32>> pv;        // invalid: writable pointer-to-view
+mview<ptr<int32>> mp;       // invalid: writable view-to-pointer
+mview<mview<int32>> mm;     // invalid: writable view-to-view
+view<ptr<ptr<int32>>> vpp;  // invalid: inner writable stack
 ```
 
 Static arrays nest: every level of `[[byte, 20], 12]` must satisfy the static array size rules (see [Arrays](21-arrays.md)).
 
-Global variables have an additional restriction: their type must be
+Global variables have an additional restriction: they must declare `const`
+explicitly, and their type must be
 **passable by value** (primitive, enum, pointer, or a struct/tuple with
 no pointer or array members). Arrays and aggregates with pointer or array
 members can only be local. Only read-only `view<T>` pointer globals are
-allowed; `ptr<T>` and `mview<T>` globals are rejected. See
+allowed; `ptr<T>` and `mview<T>` globals are rejected. A read-only stack such
+as `const view<ptr<T>> G = null` is valid. See
 [Declarations](18-declarations.md#184-global-variable-declarations) and
 [Pointer Globals](26-pointers.md#269-pointer-globals).
 

@@ -445,7 +445,7 @@ Dynamic array fields are not allocated as part of the struct declaration; alloca
 
 ## 38.19 Struct Globals
 
-Global variables are implicitly const and are initialized before `main`.
+Global variables must declare `const` and are initialized before `main`.
 A struct global must be passable by value.
 
 ```franko
@@ -454,9 +454,9 @@ struct Point {
     int32 y = 0
 }
 
-int32 scale = 2;
-Point origin = Point { x = 2 };   // y gets its field default
-Point blank;                      // x = 0, y = 0
+const int32 scale = 2;
+const Point origin = Point { x = 2 };   // y gets its field default
+const Point blank;                      // x = 0, y = 0
 
 func main() -> int32 {
     stdout(origin.x);   // 2
