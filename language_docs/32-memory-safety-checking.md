@@ -314,9 +314,9 @@ It does not yet track:
 Global variables cannot be dynamic arrays (they must be passable by value), so
 there is no global dynamic-array lifecycle to track.
 
-Element pointers/views (`ptr`/`mview`/`view(d[i])`) refer to the
-element buffer. Whole-array `view<[T]>`/`mview<[T]>` values refer to the array
-object and are not invalidated when the buffer changes.
+Element pointers/views (`ptr`/`mview`/`view(d[i])`) refer to the element
+buffer. Whole-array `view<[T]>`/`mview<[T]>` values capture the buffer and its
+length when created. An owner `ptr<[T]>` refers to the array object.
 
 A call is checked against what the callee does: a callee that only reads or
 writes elements does not change the caller's lifecycle state; a callee that
@@ -412,11 +412,12 @@ freed is an **error**; using one whose buffer may have been replaced is a
 **warning**.
 
 The check applies at dereference, indexing, assignment through the alias, call
-argument, and creation intrinsics over the alias. An owner `ptr<[T]>`
-or a whole-array `view<[T]>`/`mview<[T]>` refers to the stable array object
-and is **not** invalidated by `init`/`resize`/`uninit`; only
-element pointers/views into the element buffer are invalidated. When a
-callee may invalidate array parameter `i` and
+argument, and creation intrinsics over the alias. An owner `ptr<[T]>` stays
+valid while the array object is alive. Whole-array views can hold a stale
+buffer or length after `init`, `resize`, or `uninit`. The checker does not
+diagnose this case. Create a fresh view after changing the buffer.
+
+When a callee may invalidate array parameter `i` and
 may use element-pointer parameter `j`, and the caller passes an element alias
 of `i` as `j`, the compiler emits a possible cross-parameter invalidation
 warning.
@@ -432,14 +433,12 @@ Intraprocedural: Dynamic array 'd' is still initialized at return from function 
 (missing explicit uninit)
 ```
 
-The warning is suppressed when the array escaped through a global or a call
-that may let it escape, because the compiler can no longer prove the state.
-The audit runs at every explicit `return` and at the implicit end of the
-function, but only for function-local arrays the function owns.
+The warning is suppressed if the array was passed to a call whose effects
+the checker could not resolve.
+The audit checks local arrays when their block ends or the function returns.
 
-Owner-array parameters are not checked for leaks: the function does not own
-their storage. A function may initialize an owner-array parameter it received
-uninitialized and leave it initialized for the caller, or it may release
+A function may initialize an owner-array parameter it received uninitialized
+and leave it initialized for the caller, or it may release
 caller-owned storage as part of its contract. Entry/exit state differences for
 parameters are not diagnosed. The same applies to arrays reached through
 `self`; they belong to the receiver, not to the function.

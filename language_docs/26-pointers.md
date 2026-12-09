@@ -417,11 +417,9 @@ ptr<int32> p;        // p is null here, guaranteed
 stdout(p == null);       // true
 ```
 
-The guarantee covers every pointer storage slot:
-
-- pointer variables (`ptr<T>`, `mview<T>`, and `view<T>`);
-- pointer elements of local static arrays;
-- pointer elements of initialized dynamic arrays, after `init`, `init_zero`, or a growing `resize`.
+The guarantee covers pointer variables (`ptr<T>`, `mview<T>`, and
+`view<T>`). Pointer values cannot be stored in array elements or other
+aggregate fields.
 
 Global storage is statically initialized before `main`. Global arrays do
 not exist, so no global array element storage is allocated.

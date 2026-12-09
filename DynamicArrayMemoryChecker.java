@@ -13,14 +13,9 @@ public final class DynamicArrayMemoryChecker {
     private static final class DynamicSummary {
         final byte[] paramReq;
         final byte[] paramPost;
-        final byte[] invalidateMust;
-        final byte[] invalidateMay;
-        final byte[] freeMust;
-        final byte[] freeMay;
-        final byte[] escapeMust;
-        final byte[] escapeMay;
-        final byte[] useMust;
-        final byte[] useMay;
+        final byte[] invalidation;
+        final byte[] release;
+        final byte[] elementUse;
         final int edgeCount;
         final int[] edgeCallSiteIds;
         final long[] edgeAliasSets;
@@ -30,14 +25,9 @@ public final class DynamicArrayMemoryChecker {
         DynamicSummary(
                 byte[] paramReq,
                 byte[] paramPost,
-                byte[] invalidateMust,
-                byte[] invalidateMay,
-                byte[] freeMust,
-                byte[] freeMay,
-                byte[] escapeMust,
-                byte[] escapeMay,
-                byte[] useMust,
-                byte[] useMay,
+                byte[] invalidation,
+                byte[] release,
+                byte[] elementUse,
                 int edgeCount,
                 int[] edgeCallSiteIds,
                 long[] edgeAliasSets,
@@ -46,14 +36,9 @@ public final class DynamicArrayMemoryChecker {
         ) {
             this.paramReq = paramReq;
             this.paramPost = paramPost;
-            this.invalidateMust = invalidateMust;
-            this.invalidateMay = invalidateMay;
-            this.freeMust = freeMust;
-            this.freeMay = freeMay;
-            this.escapeMust = escapeMust;
-            this.escapeMay = escapeMay;
-            this.useMust = useMust;
-            this.useMay = useMay;
+            this.invalidation = invalidation;
+            this.release = release;
+            this.elementUse = elementUse;
             this.edgeCount = edgeCount;
             this.edgeCallSiteIds = edgeCallSiteIds;
             this.edgeAliasSets = edgeAliasSets;
@@ -421,12 +406,10 @@ public final class DynamicArrayMemoryChecker {
                         context.templates.words
                 );
                 seedSummaryParameters(decl);
-                seedSummaryGlobals();
             } else {
                 builder = null;
                 seedCheckParameters(decl);
                 seedAssumptionParameters(decl);
-                seedGlobalOwners();
             }
         }
 
@@ -458,7 +441,7 @@ public final class DynamicArrayMemoryChecker {
                         ? DynamicArrayAnalysisState.INITED
                         : DynamicArrayAnalysisState.UNINITED;
                 state.freed[shadow] = DynamicArrayAnalysisState.FREED_NEVER;
-                state.escaped[shadow] = false;
+                state.passedToUnknownCall[shadow] = false;
                 state.epochMin[shadow] = 0;
                 state.epochMax[shadow] = 0;
             }
@@ -476,25 +459,6 @@ public final class DynamicArrayMemoryChecker {
             }
 
             return false;
-        }
-
-        private void seedGlobalOwners() {
-            for (int globalIndex = 0;
-                    globalIndex < context.globalVariableIds.length;
-                    globalIndex++) {
-                int variableId = context.globalVariableIds[globalIndex];
-                int ownerIndex = state.ownerIndexOfVariable(variableId);
-                int pointerIndex = state.pointerIndexOfVariable(variableId);
-
-                if (ownerIndex >= 0) {
-                    state.clearOwner(ownerIndex);
-                    state.setOwnerUnknown(ownerIndex);
-                }
-
-                if (pointerIndex >= 0) {
-                    state.clearAlias(pointerIndex);
-                }
-            }
         }
 
         private void seedSummaryParameters(SastNode decl) {
@@ -527,29 +491,6 @@ public final class DynamicArrayMemoryChecker {
                 if (isOwnerArrayParameter(parameter)) {
                     state.paramPost[i] = DynamicArrayAnalysisState.POST_UNCHANGED;
                 }
-            }
-        }
-
-        private void seedSummaryGlobals() {
-            for (int globalIndex = 0;
-                    globalIndex < context.globalVariableIds.length;
-                    globalIndex++) {
-                int variableId = context.globalVariableIds[globalIndex];
-                int pointerIndex = state.pointerIndexOfVariable(variableId);
-
-                if (pointerIndex < 0) {
-                    continue;
-                }
-
-                long[] alias = context.templates.newSet();
-                context.templates.set(alias, MemoryTemplate.UNKNOWN);
-                System.arraycopy(
-                        alias,
-                        0,
-                        state.symAlias,
-                        pointerIndex * context.templates.words,
-                        context.templates.words
-                );
             }
         }
 
@@ -589,26 +530,28 @@ public final class DynamicArrayMemoryChecker {
             int params = context.templates.paramCount;
             byte[] paramReq = new byte[params];
             byte[] paramPost = new byte[params];
-            byte[] invalidateMust = new byte[params];
-            byte[] invalidateMay = new byte[params];
-            byte[] freeMust = new byte[params];
-            byte[] freeMay = new byte[params];
-            byte[] escapeMust = new byte[params];
-            byte[] escapeMay = new byte[params];
-            byte[] useMust = new byte[params];
-            byte[] useMay = new byte[params];
+            byte[] invalidation = new byte[params];
+            byte[] release = new byte[params];
+            byte[] elementUse = new byte[params];
 
             for (int param = 0; param < params; param++) {
-                paramReq[param] = requirement(exitCount, param, true);
+                paramReq[param] = certainty(
+                        exitCount, param,
+                        state.requireMustSnapshots(), state.requireMaySnapshots()
+                );
                 paramPost[param] = mergedPost(exitCount, param);
-                invalidateMust[param] = certainty(exitCount, param, 0, true);
-                invalidateMay[param] = certainty(exitCount, param, 0, false);
-                freeMust[param] = certainty(exitCount, param, 1, true);
-                freeMay[param] = certainty(exitCount, param, 1, false);
-                escapeMust[param] = certainty(exitCount, param, 2, true);
-                escapeMay[param] = certainty(exitCount, param, 2, false);
-                useMust[param] = certainty(exitCount, param, 3, true);
-                useMay[param] = certainty(exitCount, param, 3, false);
+                invalidation[param] = certainty(
+                        exitCount, param,
+                        state.invalidateMustSnapshots(), state.invalidateMaySnapshots()
+                );
+                release[param] = certainty(
+                        exitCount, param,
+                        state.freeMustSnapshots(), state.freeMaySnapshots()
+                );
+                elementUse[param] = certainty(
+                        exitCount, param,
+                        state.useMustSnapshots(), state.useMaySnapshots()
+                );
             }
 
             int edgeCount = builder == null ? 0 : builder.edgeCount;
@@ -627,14 +570,9 @@ public final class DynamicArrayMemoryChecker {
             return new DynamicSummary(
                     paramReq,
                     paramPost,
-                    invalidateMust,
-                    invalidateMay,
-                    freeMust,
-                    freeMay,
-                    escapeMust,
-                    escapeMay,
-                    useMust,
-                    useMay,
+                    invalidation,
+                    release,
+                    elementUse,
                     edgeCount,
                     edgeCallSiteIds,
                     builder == null
@@ -645,61 +583,19 @@ public final class DynamicArrayMemoryChecker {
             );
         }
 
-        private byte requirement(int exitCount, int param, boolean require) {
-            boolean must = exitCount > 0;
-            boolean may = false;
-
-            for (int exit = 0; exit < exitCount; exit++) {
-                int slot = driver.exitSlot(exit);
-                must &= bitAt(
-                        state.requireMustSnapshots(slot),
-                        slot * state.paramWords,
-                        param
-                );
-                may |= bitAt(
-                        state.requireMaySnapshots(slot),
-                        slot * state.paramWords,
-                        param
-                );
-            }
-
-            if (must) {
-                return REQUIRE_MUST;
-            }
-
-            return may ? REQUIRE_MAY : REQUIRE_NONE;
-        }
-
         private byte certainty(
                 int exitCount,
                 int param,
-                int category,
-                boolean mustSide
+                long[] mustBits,
+                long[] mayBits
         ) {
             boolean must = exitCount > 0;
             boolean may = false;
 
             for (int exit = 0; exit < exitCount; exit++) {
-                int slot = driver.exitSlot(exit);
-                long[] mustBits;
-                long[] mayBits;
-
-                if (category == 0) {
-                    mustBits = state.invalidateMustSnapshots(slot);
-                    mayBits = state.invalidateMaySnapshots(slot);
-                } else if (category == 1) {
-                    mustBits = state.freeMustSnapshots(slot);
-                    mayBits = state.freeMaySnapshots(slot);
-                } else if (category == 2) {
-                    mustBits = state.escapeMustSnapshots(slot);
-                    mayBits = state.escapeMaySnapshots(slot);
-                } else {
-                    mustBits = state.useMustSnapshots(slot);
-                    mayBits = state.useMaySnapshots(slot);
-                }
-
-                must &= bitAt(mustBits, slot * state.paramWords, param);
-                may |= bitAt(mayBits, slot * state.paramWords, param);
+                int offset = driver.exitSlot(exit) * state.paramWords;
+                must &= bitAt(mustBits, offset, param);
+                may |= bitAt(mayBits, offset, param);
             }
 
             if (must) {
@@ -746,7 +642,7 @@ public final class DynamicArrayMemoryChecker {
                     int arrayIndex = state.arrayIndexOfVariable(variableId);
 
                     if (arrayIndex >= 0) {
-                        reportLeakIfNeeded(arrayIndex, "end of scope");
+                        warnMissingUninit(arrayIndex, "end of scope");
                     }
                 }
             }
@@ -771,7 +667,7 @@ public final class DynamicArrayMemoryChecker {
                             DynamicArrayAnalysisState.UNINITED;
                     state.freed[arrayIndex] =
                             DynamicArrayAnalysisState.FREED_NEVER;
-                    state.escaped[arrayIndex] = false;
+                    state.passedToUnknownCall[arrayIndex] = false;
                     state.epochMin[arrayIndex] = 0;
                     state.epochMax[arrayIndex] = 0;
                 }
@@ -812,7 +708,9 @@ public final class DynamicArrayMemoryChecker {
                 checkExpr(node.target);
                 checkExpr(node.value);
 
-                if (node.isCompound()) {
+                if (node.target.kind != SastKind.VAR_EXPR
+                        || node.target.type.kind != SastTypeKind.PTR
+                        || node.isCompound()) {
                     return;
                 }
 
@@ -827,131 +725,37 @@ public final class DynamicArrayMemoryChecker {
         }
 
         private void applySummaryAssignment(SastNode node) {
-            long[] alias = symbolicAliasOf(node.value);
+            int pointerIndex = state.pointerIndexOf(node.target.symbol);
 
-            if (node.target.kind == SastKind.VAR_EXPR) {
-                int pointerIndex = state.pointerIndexOf(node.target.symbol);
-
-                if (pointerIndex >= 0) {
-                    System.arraycopy(
-                            alias,
-                            0,
-                            state.symAlias,
-                            pointerIndex * context.templates.words,
-                            context.templates.words
-                    );
-                }
-            }
-
-            if (isEscapeSink(node.target)) {
-                markEscape(alias);
-            }
-        }
-
-        private boolean isEscapeSink(SastNode target) {
-            if (target.kind == SastKind.VAR_EXPR) {
-                return target.symbol.kind == SymbolKind.GLOBAL;
-            }
-
-            if (target.kind == SastKind.MEMBER_ACCESS) {
-                return true;
-            }
-
-            if (target.kind == SastKind.DEREF) {
-                return true;
-            }
-
-            return false;
-        }
-
-        private void markEscape(long[] alias) {
-            for (int word = 0; word < context.templates.words; word++) {
-                long bits = alias[word];
-
-                while (bits != 0L) {
-                    int bit = Long.numberOfTrailingZeros(bits);
-                    int template = (word << 6) + bit;
-                    int param = context.templates.paramOfAlias(template);
-
-                    if (param < 0) {
-                        param = context.templates.paramOfWholeArray(template);
-                    }
-
-                    if (param >= 0) {
-                        state.escapeMust[param >>> 6] |= 1L << (param & 63);
-                        state.escapeMay[param >>> 6] |= 1L << (param & 63);
-                    }
-
-                    bits &= bits - 1;
-                }
+            if (pointerIndex >= 0) {
+                long[] alias = symbolicAliasOf(node.value);
+                int offset = pointerIndex * context.templates.words;
+                System.arraycopy(alias, 0, state.symAlias, offset, alias.length);
             }
         }
 
         private void applyCheckAssignment(SastNode node) {
             AliasValue value = concreteAliasOf(node.value);
+            int ownerIndex = state.ownerIndexOf(node.target.symbol);
+            int pointerIndex = state.pointerIndexOf(node.target.symbol);
 
-            if (node.target.kind == SastKind.VAR_EXPR) {
-                int ownerIndex = state.ownerIndexOf(node.target.symbol);
-                int pointerIndex = state.pointerIndexOf(node.target.symbol);
+            if (ownerIndex >= 0) {
+                state.clearOwner(ownerIndex);
 
-                if (ownerIndex >= 0) {
-                    state.clearOwner(ownerIndex);
-
-                    if (value.arrayIndex >= 0) {
-                        state.addOwner(ownerIndex, value.arrayIndex);
-                    } else if (value.unknown) {
-                        state.setOwnerUnknown(ownerIndex);
-                    }
+                if (value.arrayIndex >= 0) {
+                    state.addOwner(ownerIndex, value.arrayIndex);
+                } else if (value.unknown) {
+                    state.setOwnerUnknown(ownerIndex);
                 }
-
-                if (pointerIndex >= 0) {
-                    if (value.aliasRoot >= 0) {
-                        state.setAlias(
-                                pointerIndex,
-                                value.aliasRoot,
-                                value.aliasEpoch
-                        );
-                    } else {
-                        state.clearAlias(pointerIndex);
-                    }
-                }
-
-                if (node.target.symbol.kind == SymbolKind.GLOBAL
-                        && value.arrayIndex >= 0) {
-                    state.escaped[value.arrayIndex] = true;
-                }
-
-                return;
             }
 
-            if (node.target.kind == SastKind.DEREF) {
-                int ownerIndex = ownerIndexForCell(node.target.expr);
-
-                if (ownerIndex >= 0) {
-                    state.clearOwner(ownerIndex);
-
-                    if (value.arrayIndex >= 0) {
-                        state.addOwner(ownerIndex, value.arrayIndex);
-                        state.escaped[value.arrayIndex] = true;
-                    } else if (value.unknown) {
-                        state.setOwnerUnknown(ownerIndex);
-                    }
+            if (pointerIndex >= 0) {
+                if (value.aliasRoot >= 0) {
+                    state.setAlias(pointerIndex, value.aliasRoot, value.aliasEpoch);
+                } else {
+                    state.clearAlias(pointerIndex);
                 }
-
-                return;
             }
-
-            if (isEscapeSink(node.target) && value.arrayIndex >= 0) {
-                state.escaped[value.arrayIndex] = true;
-            }
-        }
-
-        private int ownerIndexForCell(SastNode pointerExpression) {
-            if (pointerExpression.kind == SastKind.VAR_EXPR) {
-                return state.ownerIndexOf(pointerExpression.symbol);
-            }
-
-            return -1;
         }
 
         public void checkExpr(SastNode expression) {
@@ -1519,7 +1323,7 @@ public final class DynamicArrayMemoryChecker {
             ArrayOrigins origins = storageArrayOrigins(receiver);
 
             if (origins.unknown || origins.count() == 0) {
-                havocEscapedArrays();
+                forgetLifecycleOfUnknownCallArguments();
                 return;
             }
 
@@ -1546,7 +1350,7 @@ public final class DynamicArrayMemoryChecker {
             ArrayOrigins origins = storageArrayOrigins(receiver);
 
             if (origins.unknown || origins.count() == 0) {
-                havocEscapedArrays();
+                forgetLifecycleOfUnknownCallArguments();
                 return;
             }
 
@@ -1574,7 +1378,7 @@ public final class DynamicArrayMemoryChecker {
             ArrayOrigins origins = storageArrayOrigins(receiver);
 
             if (origins.unknown || origins.count() == 0) {
-                havocEscapedArrays();
+                forgetLifecycleOfUnknownCallArguments();
                 return;
             }
 
@@ -1727,8 +1531,8 @@ public final class DynamicArrayMemoryChecker {
             }
         }
 
-        private void reportLeakIfNeeded(int arrayIndex, String where) {
-            if (state.escaped[arrayIndex] || state.isShadowArray(arrayIndex)) {
+        private void warnMissingUninit(int arrayIndex, String where) {
+            if (state.passedToUnknownCall[arrayIndex] || state.isShadowArray(arrayIndex)) {
                 return;
             }
 
@@ -1757,11 +1561,11 @@ public final class DynamicArrayMemoryChecker {
             }
         }
 
-        private void havocEscapedArrays() {
+        private void forgetLifecycleOfUnknownCallArguments() {
             for (int index = 0; index < state.activeArrayCount(); index++) {
                 int i = state.activeArrayIndex(index);
 
-                if (state.escaped[i]) {
+                if (state.passedToUnknownCall[i]) {
                     state.lifecycle[i] =
                             DynamicArrayAnalysisState.MAYBE_INITED;
                     state.freed[i] =
@@ -1835,12 +1639,12 @@ public final class DynamicArrayMemoryChecker {
         }
 
         public void onReturn(SastNode node) {
-            if (!suppressed) {
+            if (!summaryMode && !suppressed) {
                 for (int index = 0;
                         index < state.activeArrayCount();
                         index++) {
                     int i = state.activeArrayIndex(index);
-                    reportLeakIfNeeded(
+                    warnMissingUninit(
                             i,
                             "return from function '"
                                     + functionName(node.function)
@@ -2266,7 +2070,6 @@ public final class DynamicArrayMemoryChecker {
 
             if (result.containsTop()) {
                 markOwnerArgumentsMaybeInited(call);
-                invalidateGlobalOwners();
                 return;
             }
 
@@ -2302,37 +2105,12 @@ public final class DynamicArrayMemoryChecker {
                         applyCallEffects(
                                 summary,
                                 param,
-                                arrayIndex,
-                                result,
-                                node
+                                arrayIndex
                         );
-                    } else {
-                        applyUnknownCallEffects(summary, param);
                     }
                 }
 
                 emitCrossParameterWarnings(call, summary, result, node);
-            }
-
-            invalidateGlobalOwners();
-        }
-
-        private void invalidateGlobalOwners() {
-            for (int globalIndex = 0;
-                    globalIndex < context.globalVariableIds.length;
-                    globalIndex++) {
-                int variableId = context.globalVariableIds[globalIndex];
-                int ownerIndex = state.ownerIndexOfVariable(variableId);
-                int pointerIndex = state.pointerIndexOfVariable(variableId);
-
-                if (ownerIndex >= 0) {
-                    state.clearOwner(ownerIndex);
-                    state.setOwnerUnknown(ownerIndex);
-                }
-
-                if (pointerIndex >= 0) {
-                    state.clearAlias(pointerIndex);
-                }
             }
         }
 
@@ -2408,9 +2186,7 @@ public final class DynamicArrayMemoryChecker {
         private void applyCallEffects(
                 DynamicSummary summary,
                 int param,
-                int arrayIndex,
-                MemoryBfsResult result,
-                int node
+                int arrayIndex
         ) {
             byte post = summary.paramPost[param];
 
@@ -2432,35 +2208,20 @@ public final class DynamicArrayMemoryChecker {
                         DynamicArrayAnalysisState.FREED_MAYBE;
             }
 
-            if (summary.invalidateMust[param] == REQUIRE_MUST) {
+            if (summary.invalidation[param] == REQUIRE_MUST) {
                 advanceEpoch(arrayIndex, true);
-            } else if (summary.invalidateMay[param] != REQUIRE_NONE) {
+            } else if (summary.invalidation[param] != REQUIRE_NONE) {
                 advanceEpoch(arrayIndex, false);
             }
 
-            if (summary.freeMust[param] == REQUIRE_MUST) {
+            if (summary.release[param] == REQUIRE_MUST) {
                 state.lifecycle[arrayIndex] =
                         DynamicArrayAnalysisState.UNINITED;
                 state.freed[arrayIndex] =
                         DynamicArrayAnalysisState.FREED_YES;
-            } else if (summary.freeMay[param] != REQUIRE_NONE) {
+            } else if (summary.release[param] != REQUIRE_NONE) {
                 state.freed[arrayIndex] =
                         DynamicArrayAnalysisState.FREED_MAYBE;
-            }
-
-            if (summary.escapeMust[param] != REQUIRE_NONE
-                    || summary.escapeMay[param] != REQUIRE_NONE) {
-                state.escaped[arrayIndex] = true;
-            }
-        }
-
-        private void applyUnknownCallEffects(
-                DynamicSummary summary,
-                int param
-        ) {
-            if (summary.escapeMust[param] != REQUIRE_NONE
-                    || summary.escapeMay[param] != REQUIRE_NONE) {
-                havocEscapedArrays();
             }
         }
 
@@ -2471,8 +2232,7 @@ public final class DynamicArrayMemoryChecker {
                 int node
         ) {
             for (int i = 0; i < summary.maxParams; i++) {
-                if (summary.invalidateMust[i] == REQUIRE_NONE
-                        && summary.invalidateMay[i] == REQUIRE_NONE) {
+                if (summary.invalidation[i] == REQUIRE_NONE) {
                     continue;
                 }
 
@@ -2487,8 +2247,7 @@ public final class DynamicArrayMemoryChecker {
                 }
 
                 for (int j = 0; j < summary.maxParams; j++) {
-                    if (summary.useMust[j] == REQUIRE_NONE
-                            && summary.useMay[j] == REQUIRE_NONE) {
+                    if (summary.elementUse[j] == REQUIRE_NONE) {
                         continue;
                     }
 
@@ -2538,7 +2297,7 @@ public final class DynamicArrayMemoryChecker {
                             DynamicArrayAnalysisState.MAYBE_INITED;
                     state.freed[value.arrayIndex] =
                             DynamicArrayAnalysisState.FREED_MAYBE;
-                    state.escaped[value.arrayIndex] = true;
+                    state.passedToUnknownCall[value.arrayIndex] = true;
                 }
             }
         }

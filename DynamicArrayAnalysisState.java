@@ -57,7 +57,7 @@ final class DynamicArrayAnalysisState {
 
     byte[] lifecycle;
     byte[] freed;
-    boolean[] escaped;
+    boolean[] passedToUnknownCall;
     int[] epochMin;
     int[] epochMax;
     long[] ownerArrayBits;
@@ -76,13 +76,11 @@ final class DynamicArrayAnalysisState {
     long[] freeMay;
     long[] useMust;
     long[] useMay;
-    long[] escapeMust;
-    long[] escapeMay;
     long[] symAlias;
 
     private byte[] lifecycleSnapshots = new byte[0];
     private byte[] freedSnapshots = new byte[0];
-    private boolean[] escapedSnapshots = new boolean[0];
+    private boolean[] passedToUnknownCallSnapshots = new boolean[0];
     private int[] epochMinSnapshots = new int[0];
     private int[] epochMaxSnapshots = new int[0];
     private long[] ownerBitsSnapshots = new long[0];
@@ -100,8 +98,6 @@ final class DynamicArrayAnalysisState {
     private long[] freeMaySnapshots = new long[0];
     private long[] useMustSnapshots = new long[0];
     private long[] useMaySnapshots = new long[0];
-    private long[] escapeMustSnapshots = new long[0];
-    private long[] escapeMaySnapshots = new long[0];
     private long[] symAliasSnapshots = new long[0];
 
     int capacity;
@@ -238,7 +234,7 @@ final class DynamicArrayAnalysisState {
 
         lifecycle = new byte[arrayCount];
         freed = new byte[arrayCount];
-        escaped = new boolean[arrayCount];
+        passedToUnknownCall = new boolean[arrayCount];
         epochMin = new int[arrayCount];
         epochMax = new int[arrayCount];
         ownerArrayBits = new long[ownerCount * arrayWords];
@@ -257,8 +253,6 @@ final class DynamicArrayAnalysisState {
         freeMay = new long[paramWords];
         useMust = new long[paramWords];
         useMay = new long[paramWords];
-        escapeMust = new long[paramWords];
-        escapeMay = new long[paramWords];
         symAlias = new long[pointerCount * templateWords];
 
         computeMaxActiveLayouts();
@@ -270,7 +264,7 @@ final class DynamicArrayAnalysisState {
                 + maxActiveOwnerCount
                 + 8L * maxActivePointerCount
                 + 3L * paramCount
-                + 80L * paramWords
+                + 64L * paramWords
                 + 8L * maxActivePointerCount * templateWords;
         this.snapshotLimitSlots = snapshotLimitSlots(snapshotRowBytes);
         allocateSnapshots(Math.min(
@@ -501,7 +495,7 @@ final class DynamicArrayAnalysisState {
         for (int index : activeArrayIndices) {
             lifecycle[index] = UNINITED;
             freed[index] = FREED_NEVER;
-            escaped[index] = false;
+            passedToUnknownCall[index] = false;
             epochMin[index] = 0;
             epochMax[index] = 0;
         }
@@ -536,8 +530,6 @@ final class DynamicArrayAnalysisState {
         Arrays.fill(freeMay, 0L);
         Arrays.fill(useMust, 0L);
         Arrays.fill(useMay, 0L);
-        Arrays.fill(escapeMust, 0L);
-        Arrays.fill(escapeMay, 0L);
         snapshotCount = 0;
     }
 
@@ -587,22 +579,6 @@ final class DynamicArrayAnalysisState {
         int variableId = context.variableId(symbol);
 
         if (variableId < 0) {
-            return -1;
-        }
-
-        return pointerIndexByVariable[variableId];
-    }
-
-    int ownerIndexOfVariable(int variableId) {
-        if (variableId < 0 || variableId >= ownerIndexByVariable.length) {
-            return -1;
-        }
-
-        return ownerIndexByVariable[variableId];
-    }
-
-    int pointerIndexOfVariable(int variableId) {
-        if (variableId < 0 || variableId >= pointerIndexByVariable.length) {
             return -1;
         }
 
@@ -710,7 +686,7 @@ final class DynamicArrayAnalysisState {
                     clearArrayAliases(arrayIndex);
                     lifecycle[arrayIndex] = UNINITED;
                     freed[arrayIndex] = FREED_NEVER;
-                    escaped[arrayIndex] = false;
+                    passedToUnknownCall[arrayIndex] = false;
                     epochMin[arrayIndex] = 0;
                     epochMax[arrayIndex] = 0;
                 }
@@ -754,7 +730,7 @@ final class DynamicArrayAnalysisState {
             int array = activeArrayIndices[i];
             lifecycleSnapshots[arrayBase + i] = lifecycle[array];
             freedSnapshots[arrayBase + i] = freed[array];
-            escapedSnapshots[arrayBase + i] = escaped[array];
+            passedToUnknownCallSnapshots[arrayBase + i] = passedToUnknownCall[array];
             epochMinSnapshots[arrayBase + i] = epochMin[array];
             epochMaxSnapshots[arrayBase + i] = epochMax[array];
         }
@@ -865,20 +841,6 @@ final class DynamicArrayAnalysisState {
                 parameterWordBase,
                 paramWords
         );
-        System.arraycopy(
-                escapeMust,
-                0,
-                escapeMustSnapshots,
-                parameterWordBase,
-                paramWords
-        );
-        System.arraycopy(
-                escapeMay,
-                0,
-                escapeMaySnapshots,
-                parameterWordBase,
-                paramWords
-        );
 
         return slot;
     }
@@ -902,7 +864,8 @@ final class DynamicArrayAnalysisState {
             int array = activeArrayIndices[i];
             lifecycle[array] = lifecycleSnapshots[arrayBase + i];
             freed[array] = freedSnapshots[arrayBase + i];
-            escaped[array] = escapedSnapshots[arrayBase + i];
+            passedToUnknownCall[array] =
+                    passedToUnknownCallSnapshots[arrayBase + i];
             epochMin[array] = epochMinSnapshots[arrayBase + i];
             epochMax[array] = epochMaxSnapshots[arrayBase + i];
         }
@@ -1014,20 +977,6 @@ final class DynamicArrayAnalysisState {
                 0,
                 paramWords
         );
-        System.arraycopy(
-                escapeMustSnapshots,
-                parameterWordBase,
-                escapeMust,
-                0,
-                paramWords
-        );
-        System.arraycopy(
-                escapeMaySnapshots,
-                parameterWordBase,
-                escapeMay,
-                0,
-                paramWords
-        );
     }
 
     private void ensureCapacity(int required) {
@@ -1057,8 +1006,8 @@ final class DynamicArrayAnalysisState {
                 freedSnapshots,
                 newCapacity * maxActiveArrayCount
         );
-        escapedSnapshots = grow(
-                escapedSnapshots,
+        passedToUnknownCallSnapshots = grow(
+                passedToUnknownCallSnapshots,
                 newCapacity * maxActiveArrayCount
         );
         epochMinSnapshots = grow(
@@ -1129,14 +1078,6 @@ final class DynamicArrayAnalysisState {
         );
         useMaySnapshots = grow(
                 useMaySnapshots,
-                newCapacity * paramWords
-        );
-        escapeMustSnapshots = grow(
-                escapeMustSnapshots,
-                newCapacity * paramWords
-        );
-        escapeMaySnapshots = grow(
-                escapeMaySnapshots,
                 newCapacity * paramWords
         );
         symAliasSnapshots = grow(
@@ -1215,43 +1156,35 @@ final class DynamicArrayAnalysisState {
         mergeFromSnapshot(slot);
     }
 
-    long[] requireMustSnapshots(int slot) {
+    long[] requireMustSnapshots() {
         return requireMustSnapshots;
     }
 
-    long[] requireMaySnapshots(int slot) {
+    long[] requireMaySnapshots() {
         return requireMaySnapshots;
     }
 
-    long[] invalidateMustSnapshots(int slot) {
+    long[] invalidateMustSnapshots() {
         return invalidateMustSnapshots;
     }
 
-    long[] invalidateMaySnapshots(int slot) {
+    long[] invalidateMaySnapshots() {
         return invalidateMaySnapshots;
     }
 
-    long[] freeMustSnapshots(int slot) {
+    long[] freeMustSnapshots() {
         return freeMustSnapshots;
     }
 
-    long[] freeMaySnapshots(int slot) {
+    long[] freeMaySnapshots() {
         return freeMaySnapshots;
     }
 
-    long[] escapeMustSnapshots(int slot) {
-        return escapeMustSnapshots;
-    }
-
-    long[] escapeMaySnapshots(int slot) {
-        return escapeMaySnapshots;
-    }
-
-    long[] useMustSnapshots(int slot) {
+    long[] useMustSnapshots() {
         return useMustSnapshots;
     }
 
-    long[] useMaySnapshots(int slot) {
+    long[] useMaySnapshots() {
         return useMaySnapshots;
     }
 
@@ -1283,7 +1216,8 @@ final class DynamicArrayAnalysisState {
                 freed[array] = FREED_MAYBE;
             }
 
-            escaped[array] |= escapedSnapshots[arrayBase + i];
+            passedToUnknownCall[array] |=
+                    passedToUnknownCallSnapshots[arrayBase + i];
             epochMin[array] = Math.min(
                     epochMin[array],
                     epochMinSnapshots[arrayBase + i]
@@ -1366,8 +1300,6 @@ final class DynamicArrayAnalysisState {
             freeMay[i] |= freeMaySnapshots[parameterWordBase + i];
             useMust[i] &= useMustSnapshots[parameterWordBase + i];
             useMay[i] |= useMaySnapshots[parameterWordBase + i];
-            escapeMust[i] &= escapeMustSnapshots[parameterWordBase + i];
-            escapeMay[i] |= escapeMaySnapshots[parameterWordBase + i];
         }
     }
 }

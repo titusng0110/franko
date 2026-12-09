@@ -82,11 +82,12 @@ invalid free, and double free; possible cases and missing explicit `uninit()`
 calls are warnings. Repeated `init` is not diagnosed because an earlier call
 may have failed with `-1` and a retry is valid. Element pointers/views created
 from `ptr`/`mview`/`view(d[i])` are diagnosed when a
-`resize`/`uninit` invalidates them; owner pointers and whole-array views point
-at the stable array object and remain valid. The check
-does not track dynamic arrays in struct fields or nested elements below the
-outermost tracked array, allocation failure status, or all runtime bounds
-properties. Globals cannot be dynamic arrays. See
+`resize`/`uninit` invalidates them. Owner pointers refer to the array object.
+Whole-array views capture the buffer and length, and the checker does not
+diagnose stale whole-array views. The check also does not track dynamic arrays
+in struct fields or nested elements below the outermost tracked array,
+allocation failure status, or all runtime bounds properties. Globals cannot
+be dynamic arrays. See
 [Dynamic-Array Lifecycle Checking](32-memory-safety-checking.md#3210-dynamic-array-lifecycle-checking).
 
 ## 36.10 Pointer Lifetime Is Not Fully Tracked

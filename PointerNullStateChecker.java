@@ -690,7 +690,6 @@ public final class PointerNullStateChecker {
 
         private void checkConcreteDeref(SastNode deref) {
             if (!(deref.expr.kind == SastKind.VAR_EXPR)
-                    && !(deref.expr.kind == SastKind.FUNCTION_CALL)
                     && !(deref.expr.kind == SastKind.CAST)
                     && !(deref.expr.kind == SastKind.DEREF)) {
                 return;
@@ -1592,10 +1591,6 @@ public final class PointerNullStateChecker {
                 return concretePointeeState(expression.expr);
             }
 
-            if (expression.kind == SastKind.FUNCTION_CALL) {
-                return PointerNullAnalysisState.MAYBE_NULL;
-            }
-
             return PointerNullAnalysisState.MAYBE_NULL;
         }
 
@@ -1763,11 +1758,6 @@ public final class PointerNullStateChecker {
                     set[i] = inner[i];
                 }
 
-                return set;
-            }
-
-            if (expression.kind == SastKind.FUNCTION_CALL) {
-                context.templates.set(set, MemoryTemplate.UNKNOWN);
                 return set;
             }
 

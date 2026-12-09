@@ -2217,27 +2217,20 @@ seeded `INITED` and `UNINITED`, merging the two diagnostic sets.
 
 **Seeds.** Every pointer parameter starts with `symAlias =
 {ALIAS_OF_POINTER(i)}`; owner-array parameters also start with
-`POST_UNCHANGED`. Pointer globals start with `symAlias = {UNKNOWN}`. In the
-check pass, owner-array parameters start with empty owner origins plus the
-unknown-owner flag, every pointer parameter starts with no alias, global owner
-pointers start unknown, and global pointer aliases are cleared. Globals cannot
-be arrays, so there is no global array lifecycle to model.
+`POST_UNCHANGED`. In the check pass, owner-array parameters start with empty
+owner origins and the unknown-owner flag. Pointer parameters start with no
+alias. Global
+storage is immutable, and the checker tracks lifecycle and alias facts only
+for non-global variables.
 
 **Declarations and assignments.** A local dynamic-array declaration resets
-`UNINITED`/`FREED_NEVER`, clears escaped, and zeroes both epochs. An owner
-declaration clears its owner origins; a pointer declaration clears its alias.
-In the summary pass, assigning to a pointer variable copies the RHS alias set.
-A store to a global variable, member access, or dereference is an escape sink:
-`markEscape` sets escape must/may for every `ALIAS_OF_POINTER(i)` and
-`WHOLE_ARRAY(i)` template in the RHS alias set (element templates are not
-included). In the check pass, a direct owner variable is cleared and receives
-the RHS array origin or becomes unknown; a direct pointer variable receives the
-RHS alias root/epoch or is cleared; assigning an array origin into a global
-marks the array escaped. A dereference target updates owner state only when the
-dereferenced pointer expression is a direct variable: its owner origins are
-cleared and replaced by the RHS array origin (marking that array escaped) or
-marked unknown. Other member/global/deref targets mark a known RHS array
-escaped.
+`UNINITED`/`FREED_NEVER`, clears the unknown-call flag, and zeroes both epochs.
+Declaring an owner variable clears its array origins. Declaring a pointer
+variable clears its element alias. Only a direct pointer variable assignment
+updates pointer storage. The summary pass copies the RHS alias set. The check
+pass replaces the target's array origins and element alias with the known facts
+from the RHS. Scalar stores through pointers or into fields carry no array
+origin into the destination.
 
 **Uses.** Indexing, `ptr`/`mview`/`view`, dereference, and intrinsic
 receivers check element-alias staleness. Indexing additionally requires the
@@ -2267,7 +2260,7 @@ invalid/double free from `FREED_MAYBE` or `MAYBE_INITED`, then stores
 other intrinsic requires the receiver arrays initialized; `MEMCPY`, `MEMCMP`,
 and `MEMMEM` also require the first argument's array origin initialized when it
 has a tracked array. An intrinsic whose receiver origins are unknown or empty
-havocs every escaped array to `MAYBE_INITED`/`FREED_MAYBE`.
+sets arrays passed to unresolved calls to `MAYBE_INITED`/`FREED_MAYBE`.
 
 `requireInitialized` reports use-before-init for `UNINITED`/`FREED_NEVER`,
 use-after-uninit for `UNINITED`/`FREED_YES`, a possible-use warning for
@@ -2292,21 +2285,18 @@ only when the receiver resolves to exactly one known array.
 **Calls.** Each argument's alias is checked for staleness first. The root
 binding carries, per parameter, `(arrayIndex, lifecycle, freed, aliasRoot,
 aliasEpoch, epoch, rootArg)`. On TOP every argument
-with a tracked array origin becomes `MAYBE_INITED`/`FREED_MAYBE`/escaped,
-global owners are invalidated, and no new diagnostic is emitted. Otherwise, for
+with a tracked array origin becomes `MAYBE_INITED`/`FREED_MAYBE` and is
+marked as passed to an unresolved call. Otherwise, for
 every BFS node and parameter with a bound array index, the checker emits
 requirement diagnostics from the binding lifecycle/freed (`MUST` + definite bad
 state = error, `MAY` + definite bad state = warning, possible lifecycle =
 warning) and applies the summary's post-state (`INITED`, `UNINITED`/freed,
 `MAYBE`/`HAVOC`), invalidation (`MUST` advances both epochs, `MAY` advances only
 `epochMax`), free (`MUST` sets `UNINITED`/`FREED_YES`, `MAY` sets
-`FREED_MAYBE`), and escape (either certainty sets `escaped`). A parameter whose
-binding has no array index applies unknown call effects: an escape effect havocs
-all escaped arrays. Cross-parameter warnings are emitted when parameter `i` may
+`FREED_MAYBE`). Cross-parameter warnings are emitted when parameter `i` may
 invalidate array `A`, parameter `j` may use an element pointer whose bound alias
 root is `A`, and argument `j` is a real call argument; only one warning is
-emitted per call. Every call then
-invalidates global owner pointers and global pointer aliases.
+emitted per call.
 
 **Alias evaluation.** `processNode` evaluates each edge alias set against the
 current BFS result, fills the seven
@@ -2331,16 +2321,17 @@ current minimum epoch, a `ptr` of another lvalue to that lvalue's alias,
 variables to their `symAlias`, `ptr(element)` to `ELEMENT_OF(i)` or
 `LOCAL_ELEMENT(variableId)`, calls to `UNKNOWN`, and unknown values to
 `UNKNOWN`. `symbolicArrayOf` is the same idea without converting an element
-reference into an element template; it is used for requirement/use/escape
+reference into an element template; it is used for requirement and use
 classification.
 
-**Diagnostics and leaks.** Alias errors/warnings and lifecycle/intrinsic
+**Diagnostics.** Alias errors/warnings and lifecycle/intrinsic
 diagnostics are deduplicated per site in separate error and warning bitsets.
 A normal (non-terminated, non-suppressed) block leave reports a missing-uninit
 warning for each direct local array still `INITED`/`MAYBE_INITED`; every
-explicit return reports the same leak warning for every tracked array.
-Escaped arrays are exempt. Reaching the end of a function reports leaks through
-the function body block's leave callback rather than `onFallthrough`.
+explicit return checks the same condition for active arrays. Arrays passed to
+unresolved calls and shadow arrays for owner parameters are exempt. At implicit
+return, the function body block's leave callback issues the warning. The
+runtime still frees local buffers at normal scope exit.
 `checkExprInner` recurses into every `SastNode.AGGREGATE_LITERAL` field
 value, so lifecycle intrinsics, indexing, element aliases, and calls inside
 literal fields are analyzed normally; the literal temporary adds no lifecycle
@@ -2349,29 +2340,28 @@ state.
 #### `DynamicArrayAnalysisState`
 Flat lifecycle/alias/snapshot layer for the dynamic checker. It owns dense
 array, owner-pointer, and pointer-variable indices over all *non-global*
-variables; globals are excluded from these tables (global owners are still
-represented as unknown and global pointer aliases are cleared by the checker).
+variables. Globals are excluded from these tables.
 The array table adds one shadow entry per owner-array parameter; shadow entries
 have `arrayVariableIds == -1` and map back to their `Symbol` via
 `shadowParameterOf`.
-State arrays are `lifecycle`/`freed`/`escaped`, `epochMin`/`epochMax`,
+State arrays are `lifecycle`/`freed`/`passedToUnknownCall`, `epochMin`/`epochMax`,
 `ownerArrayBits`/`ownerUnknown`, and per-pointer `aliasRoot`/`aliasEpoch`.
 Summary state is `paramPost` (real mutation effects), `paramAssume` (guard
 assumptions), `paramInited` (a definitely-initialized-on-this-path flag,
-merged with AND), requirement/invalidate/free/use/escape must/may parameter
+merged with AND), requirement/invalidate/free/use must/may parameter
 bitsets, and `symAlias` template bitsets. `ALIAS_NONE = -1` and
 `ALIAS_UNKNOWN = -2`; `singleOwner` returns `-1` when the owner is unknown or
 has anything other than exactly one array. BFS bindings use stride 7: array
 index, lifecycle, freed, alias root, alias epoch, epoch, root-argument index.
 
-`reset` fills lifecycle `UNINITED`, freed `FREED_NEVER`, clears escaped and all
-bitsets/aliases, resets epochs, sets every parameter post/assume state
+`reset` fills lifecycle `UNINITED`, freed `FREED_NEVER`, clears unknown-call
+flags and all bitsets/aliases, resets epochs, sets every parameter post/assume state
 `UNCHANGED`, and clears snapshots. `enterBlock` stores the block's direct local
 IDs. `leaveBlock` clears state for every array directly declared in the block
 regardless of termination: aliases rooted at those arrays and owner bits that
-reference them are removed, and lifecycle/freed/escaped/epochs are reset; shadow
-parameter arrays are never block locals and are never cleared here. The block
-slot is then cleared.
+reference them are removed. The lifecycle, freed state, unknown-call flag, and
+epochs are reset. Shadow parameter arrays are outside the block's local storage.
+The block slot is then cleared.
 
 Snapshots use the same exact-capacity arena, but store only the current
 function's active arrays, owners, owner/array-word bits, and pointers, plus the
@@ -2383,7 +2373,7 @@ layouts, including shadow arrays for active owner-array parameters.
 the estimate, and throws `SnapshotLimitExceeded` when the next slot would exceed
 `MAX_SNAPSHOT_ARENA_BYTES`. Branch merge degrades differing lifecycle
 values to `MAYBE_INITED` and differing freed values to `FREED_MAYBE`, ORs
-`escaped`, takes the minimum/maximum epochs, unions owner bits and unknown
+`passedToUnknownCall`, takes the minimum/maximum epochs, unions owner bits and unknown
 flags, turns differing alias root/epoch pairs into `ALIAS_UNKNOWN`/epoch 0,
 maps differing parameter post/assume states to `POST_MAYBE` (or `POST_HAVOC` if
 either side is `HAVOC`), intersects every must-bitset, unions every may-bitset,

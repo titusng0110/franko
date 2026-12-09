@@ -197,26 +197,17 @@ public final class DanglingPointerChecker {
                 checkExpr(node.target);
                 checkExpr(node.value);
 
-                if (!(node.target.type.kind == SastTypeKind.PTR)
-                        || node.isCompound()) {
-                    return;
-                }
+                if (node.target.kind == SastKind.VAR_EXPR
+                        && node.target.type.kind == SastTypeKind.PTR
+                        && !node.isCompound()) {
+                    int pointerIndex = state.pointerIndex(node.target.symbol);
 
-                applyCheckStore(node);
+                    if (pointerIndex >= 0) {
+                        state.setPointer(pointerIndex, valueOrigins(node.value));
+                    }
+                }
             } finally {
                 diagnostics.pop();
-            }
-        }
-
-        private void applyCheckStore(SastNode node) {
-            DanglingOrigin value = valueOrigins(node.value);
-
-            if (node.target.kind == SastKind.VAR_EXPR) {
-                int pointerIndex = state.pointerIndex(node.target.symbol);
-
-                if (pointerIndex >= 0) {
-                    state.setPointer(pointerIndex, value);
-                }
             }
         }
 
@@ -670,10 +661,6 @@ public final class DanglingPointerChecker {
 
             if (expression.kind == SastKind.CAST) {
                 return valueOrigins(expression.expr);
-            }
-
-            if (expression.kind == SastKind.FUNCTION_CALL) {
-                return originUnknown();
             }
 
             return originUnknown();

@@ -1,5 +1,17 @@
+struct Result {
+    int32 value = 0
+}
+
 func main() -> int32 {
-    [int32] d
-    d.init(1)
-    return 0
+    Result result
+    if (result.value == 0) {
+        [int32] d
+        d.init(1)
+        d[0] = 7
+
+        view<int32> element = view(d[0])
+        // Copying the element value does not let the array escape.
+        result.value = $(element)
+    }
+    return result.value - 7
 }
